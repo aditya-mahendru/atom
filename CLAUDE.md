@@ -24,6 +24,7 @@ Settled choices, so nobody re-researches them. Add to this as decisions are made
 - Google Cast is out of scope (receivers need a Google-signed certificate).
 - Coverage: unit tests produce JaCoCo XML (`app/build/reports/jacoco/jacocoDebugReport/jacocoDebugReport.xml`). SonarQube reads that JaCoCo XML directly (`sonar.coverage.jacoco.xmlReportPaths`); GitLab's own MR coverage view needs Cobertura, so CI converts with `scripts/jacoco_to_cobertura.py` rather than feeding GitLab the JaCoCo file directly.
 - Device checks (criteria marked **[device]**) run from the Mac over `adb`, since the GitLab CI runner can't see the Pixel over USB. Never tick a **[device]** criterion from unit tests alone.
+- SonarQube's quality gate excludes `**/*Service.kt`, `**/*Activity.kt` and `**/Mic*Source.kt` from its coverage requirement (`sonar.coverage.exclusions` in `.gitlab-ci.yml`). Those are thin Android-framework shells verified by instrumented/device tests, which don't feed JVM coverage; without the exclusion, "coverage on new code" fails on every story that adds one (as it did right after story 2 merged, on `main` pipeline #136). The exclusion only affects the coverage *ratio*, not analysis - they're still linted for bugs/smells. Extend this list by naming convention when a new device-only shell class needs it, rather than fighting the gate per-story.
 
 ## Conventions
 
