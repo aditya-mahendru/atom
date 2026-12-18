@@ -1,0 +1,181 @@
+# Pipeline: lint (pre-commit) -> test (Gradle) -> security (Gitleaks, Trivy) -> quality (coverage, SonarQube) -> review (Claude, MRs only)
+#
+# Every image is pinned to an exact digest (taken from the last green run on 2026-12-18), so an
+# upstream release can't change the pipeline overnight. Update pins deliberately, in an MR.
+#
+# The `test` job runs on a plain, multi-arch eclipse-temurin JDK 17 image (no third-party
+# image bundles both a matching JDK and an arm64 build with the exact SDK platform/build-tools
+# versions this project uses), and installs the Android SDK itself: the cmdline-tools zip is
+# pinned to an exact build number and sha1-verified, then `sdkmanager` installs the exact
+# platform-tools/platform/build-tools versions `app/build.gradle.kts` expects. The `android-sdk`
+# cache key makes this a one-time cost rather than a per-pipeline download. If the project ever
+# gets its own registry, this can become a single prebuilt image instead.
+#
+# Needs these CI/CD variables (set once on the Workspace group, inherited by every project):
+#   SONAR_HOST_URL = http://sonarqube:9000
+#   SONAR_TOKEN    = <token from SonarQube>  (Masked)
+#   GITLAB_REVIEW_TOKEN, CLAUDE_CODE_OAUTH_TOKEN  (for the Claude review job)
+# The SonarQube job is skipped automatically until SONAR_TOKEN exists, and the
+# Claude review job until a Claude credential exists.
+
+include:
+  - project: workspace/ci-templates
+    file: claude-review.yml
+
+stages:
+  - lint
+  - test
+  - security
+  - quality
+  - review
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+# Same checks as the local pre-commit hooks, so nothing slips through
+# when someone (or something) commits without them installed.
+pre-commit:
+  stage: lint
+  image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+  variables:
+    PRE_COMMIT_HOME: ${CI_PROJECT_DIR}/.cache/pre-commit
+  cache:
+    key: pre-commit
+    paths:
+      - .cache/pre-commit
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq git > /dev/null
+    - pip install -q pre-commit==4.0.1
+  script:
+    - pre-commit run --all-files --show-diff-on-failure
+  rules:
+    - exists:
+        - .pre-commit-config.yaml
+
+test:
+  stage: test
+  image: eclipse-temurin:17-jdk-jammy@sha256:163b4478e9f04b27dfa6e0c598fe27727b7bf79b75acd2638cff9d264c258735
+  variables:
+    ANDROID_HOME: "$CI_PROJECT_DIR/.android-sdk"
+    # dl.google.com/android/repository/repository2-3.xml -> remotePackage path="cmdline-tools;19.0" -> host-os linux.
+    # Deliberately not `cmdline-tools;latest` (build 17093898): that build replaces `sdkmanager`
+    # with a native "Android CLI" binary that's amd64-only, which fails under QEMU/Rosetta on an
+    # arm64 Linux runner. 19.0 still ships the classic JVM-based sdkmanager, which is architecture-agnostic.
+    CMDLINE_TOOLS_BUILD: "13114758"
+    CMDLINE_TOOLS_SHA1: "5fdcc763663eefb86a5b8879697aa6088b041e70"
+  cache:
+    key: android-sdk-$CMDLINE_TOOLS_BUILD
+    paths:
+      - .android-sdk/
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq unzip > /dev/null
+    - |
+      if [ ! -d "$ANDROID_HOME/cmdline-tools/latest" ]; then
+        mkdir -p "$ANDROID_HOME"
+        curl -sSL -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip"
+        echo "${CMDLINE_TOOLS_SHA1}  /tmp/cmdline-tools.zip" | sha1sum -c -
+        mkdir -p "$ANDROID_HOME/cmdline-tools-tmp"
+        unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools-tmp"
+        mkdir -p "$ANDROID_HOME/cmdline-tools"
+        mv "$ANDROID_HOME/cmdline-tools-tmp/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+        rm -rf "$ANDROID_HOME/cmdline-tools-tmp" /tmp/cmdline-tools.zip
+      fi
+    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+    # `|| true`: GitLab's generated shell runs with pipefail, so once sdkmanager finishes reading
+    # and exits 0, `yes` dies of SIGPIPE (141) and would otherwise fail the job on a false alarm.
+    - yes | sdkmanager --licenses > /dev/null || true
+    # Must match app/build.gradle.kts: compileSdk/targetSdk and the build-tools version.
+    - sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+    - echo "sdk.dir=$ANDROID_HOME" > local.properties
+  script:
+    - ./gradlew --no-daemon clean assembleDebug testDebugUnitTest lintDebug jacocoDebugReport
+  artifacts:
+    when: always
+    paths:
+      - app/build/outputs/apk/debug/app-debug.apk
+      - app/build/reports/jacoco/jacocoDebugReport/jacocoDebugReport.xml
+      - app/build/reports/lint-results-debug.html
+    reports:
+      junit: app/build/test-results/testDebugUnitTest/TEST-*.xml
+
+# JaCoCo gives GitLab's MR coverage view nothing it understands, so convert to Cobertura here;
+# SonarQube reads the JaCoCo XML directly instead (see the sonarqube job below).
+coverage:
+  stage: quality
+  image: python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+  needs: ["test"]
+  script:
+    - python3 scripts/jacoco_to_cobertura.py app/build/reports/jacoco/jacocoDebugReport/jacocoDebugReport.xml app/src/main/java cobertura.xml
+    - python3 -c "import xml.etree.ElementTree as ET; print('Total coverage:', round(float(ET.parse('cobertura.xml').getroot().get('line-rate'))*100, 2), '%')"
+  coverage: '/^Total coverage: (\d+\.?\d*) %$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: cobertura.xml
+
+# Secrets anywhere in the git history (full clone so old commits are scanned too).
+gitleaks:
+  stage: security
+  image:
+    name: zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - gitleaks git --redact --verbose .
+
+# Known vulnerabilities in dependencies, and misconfigurations in Dockerfiles/IaC.
+trivy:
+  stage: security
+  image:
+    name: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    entrypoint: [""]
+  variables:
+    TRIVY_CACHE_DIR: ${CI_PROJECT_DIR}/.cache/trivy
+  cache:
+    key: trivy
+    paths:
+      - .cache/trivy
+  script:
+    - trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress --skip-dirs .cache .
+
+# If the project builds a Docker image, scan the image too, e.g.:
+#   - trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+
+# Code quality. Waits for the quality gate and fails the pipeline if it fails.
+# The free edition analyses one branch per project, so this runs on the default branch only.
+sonarqube:
+  stage: quality
+  image:
+    name: sonarsource/sonar-scanner-cli@sha256:6e6eca4d552695a98fb7dab84f0c1bd0885ebbfe272654d1552e24bd7f452d51  # CLI 8.4.0.16527
+    entrypoint: [""]
+  needs: ["test"]
+  variables:
+    GIT_DEPTH: "0"
+    SONAR_USER_HOME: ${CI_PROJECT_DIR}/.cache/sonar
+  cache:
+    key: sonar
+    paths:
+      - .cache/sonar
+  script:
+    # SonarQube reads Kotlin coverage as JaCoCo XML directly, not Cobertura (that conversion,
+    # in the `coverage` job above, is only for GitLab's own MR coverage view).
+    - EXTRA=""
+    - JACOCO=app/build/reports/jacoco/jacocoDebugReport/jacocoDebugReport.xml
+    - if [ -f "$JACOCO" ]; then EXTRA="$EXTRA -Dsonar.coverage.jacoco.xmlReportPaths=$JACOCO"; fi
+    - >
+      sonar-scanner
+      -Dsonar.projectKey=${CI_PROJECT_PATH_SLUG}
+      -Dsonar.projectName="${CI_PROJECT_PATH}"
+      -Dsonar.sources=app/src/main/java
+      -Dsonar.tests=app/src/test/java
+      -Dsonar.exclusions=.cache/**
+      -Dsonar.qualitygate.wait=true
+      $EXTRA
+  rules:
+    - if: $SONAR_TOKEN && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
