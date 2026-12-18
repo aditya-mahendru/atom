@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Atom display</title>
+<style>
+  :root{--bg:#0b0706;--ink:#f7ebe0;--dim:#b09c8d;--line:#3a2a22;--panel:#1a110d;--orange:#ff9838;--green:#3ddc78;--accent:var(--orange)}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,Roboto,sans-serif}
+  body[data-view=music][data-talk=off]{--accent:var(--green)}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  button,input{font:inherit;color:inherit}
+  button{background:none;border:0;cursor:pointer;border-radius:999px;min-height:44px;min-width:44px}
+  :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  svg{width:24px;height:24px;fill:currentColor;display:block;margin:auto}
+  .fade{transition:opacity .6s,visibility .6s,transform .8s cubic-bezier(.2,.8,.2,1)}
+  #app{position:fixed;inset:0;transition:transform 4s}
+
+  /* Where the orb lives in each scene; the canvas reads this box */
+  #slot{position:absolute;left:50%;top:44%;width:min(54vh,60vw);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%}
+  body[data-view=music] #slot{left:25%;top:47%;width:min(56vh,34vw)}
+
+  #clock{position:absolute;left:6vw;right:6vw;top:45%;transform:translateY(-50%);display:grid;grid-template-columns:1.15fr 1fr;gap:5vw;align-items:center}
+  #time{font-size:min(17vw,42vh);font-weight:300;line-height:.95;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+  #date{font-size:clamp(17px,2.3vw,26px);color:var(--dim);margin-top:.5em}
+  #events{list-style:none;margin:0;padding:0}
+  #events li{display:grid;grid-template-columns:4.2em 1fr;gap:12px;padding:10px 0;color:var(--dim);font-size:clamp(15px,1.9vw,21px)}
+  #events li+li{border-top:1px solid var(--line)}
+  #events time{font-variant-numeric:tabular-nums}
+  #events .next{color:var(--ink)}
+  #events small{display:block;font-size:.8em;color:var(--orange)}
+  body[data-view=music] #clock,body:not([data-talk=off]) #clock{opacity:0;visibility:hidden;transform:translateY(-50%) scale(.96)}
+
+  #mini{position:absolute;left:24px;top:18px;font-size:20px;font-variant-numeric:tabular-nums;opacity:0}
+  #mini span{color:var(--dim);font-size:15px;margin-left:10px}
+  body[data-view=music] #mini,body:not([data-talk=off]) #mini{opacity:1}
+
+  #music{position:absolute;left:49%;right:5vw;top:46%;transform:translateY(-50%)}
+  body:not([data-view=music]) #music{opacity:0;visibility:hidden;transform:translateY(-50%) translateX(30px)}
+  body[data-view=music]:not([data-talk=off]) #music{opacity:.38}
+  #title{font-size:clamp(25px,4vw,44px);line-height:1.1;font-weight:600;letter-spacing:-.02em;margin:0;text-wrap:balance}
+  #artist{font-size:clamp(17px,2vw,22px);margin:8px 0 0}
+  #album{color:var(--dim);margin:2px 0 0}
+  input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:28px;margin:0;background:none;cursor:pointer;--p:0%}
+  input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:9px;background:linear-gradient(90deg,var(--accent) var(--p),var(--line) var(--p))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;background:var(--ink)}
+  input[type=range]::-moz-range-track{height:5px;border-radius:9px;background:linear-gradient(90deg,var(--accent) var(--p),var(--line) var(--p))}
+  input[type=range]::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:var(--ink)}
+  #seek{margin-top:14px}
+  .times{display:flex;justify-content:space-between;color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums;margin-top:-3px}
+  .controls{display:flex;align-items:center;gap:10px;margin-top:8px}
+  #play{width:58px;height:58px;background:var(--accent);color:#0b0706;transition:background .6s}
+  #output{margin-left:auto;display:flex;align-items:center;gap:9px;padding:0 16px;background:var(--panel);border:1px solid var(--line);min-width:0}
+  #output svg{width:19px;height:19px;flex:none;margin:0;color:var(--accent)}
+  #outName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  #caption{position:absolute;left:8vw;right:8vw;bottom:78px;text-align:center;opacity:0;pointer-events:none}
+  body:not([data-talk=off]) #caption{opacity:1}
+  #status{color:var(--orange);font-size:15px}
+  #words{font-size:clamp(18px,2.5vw,27px);line-height:1.3;min-height:1.3em;text-wrap:balance}
+  body[data-view=music] #caption{left:49%;right:5vw;bottom:auto;top:46%;transform:translateY(-50%);text-align:left}
+  body[data-view=music]:not([data-talk=off]) #music{opacity:0;visibility:hidden}
+
+  body[data-talk=boot] #mini,body[data-talk=boot] #mic{opacity:0;visibility:hidden}
+  body[data-talk=boot] #words{font-size:clamp(34px,6vw,60px);font-weight:300;letter-spacing:.06em;line-height:1;animation:name 1.6s 1.1s both}
+  body[data-talk=boot] #slot{top:38%}
+  @keyframes name{from{opacity:0;letter-spacing:.5em}}
+  #mic{position:absolute;right:18px;top:10px;color:var(--dim)}
+  #mic[aria-pressed=true]{color:#0b0706;background:var(--ink)}
+
+  dialog{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:22px;padding:18px;width:min(430px,calc(100vw - 32px));max-height:calc(100dvh - 24px);overflow:auto}
+  dialog::backdrop{background:#0009}
+  dialog header{display:flex;align-items:center;justify-content:space-between}
+  dialog h2{font-size:20px;margin:0 0 0 8px}
+  #devices button{display:grid;grid-template-columns:28px 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;border-radius:12px;padding:7px 10px}
+  #devices button:hover{background:#ffffff0c}
+  #devices button:disabled{opacity:.45;cursor:default}
+  #devices small{color:var(--dim)}
+  #devices [aria-pressed=true],#devices [aria-pressed=true] small{color:var(--green)}
+  .vol{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;padding:8px 10px 0;color:var(--dim);--accent:var(--green)}
+
+  nav{position:absolute;left:0;right:0;bottom:14px;display:flex;gap:8px;justify-content:center}
+  nav button{background:#1a110dcc;border:1px solid var(--line);padding:0 18px;font-size:15px}
+  nav button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+  body.nodemo nav{display:none}
+
+  @media (orientation:portrait){
+    #clock{grid-template-columns:1fr;gap:5vh}
+    #time{font-size:30vw}
+    #events li{font-size:18px}
+    #slot{top:42%;width:74vw}
+    body[data-view=music] #slot{left:50%;top:31%;width:64vw}
+    #music{left:7vw;right:7vw;top:71%}
+    #title{font-size:30px}
+    #caption{bottom:13vh}
+    body[data-view=music] #caption{left:7vw;right:7vw;top:66%;text-align:center}
+  }
+</style>
+</head>
+<body data-view="clock" data-talk="off">
+<canvas id="c" aria-hidden="true"></canvas>
+<div id="app">
+  <div id="slot"></div>
+  <section id="clock" class="fade" aria-label="Clock and calendar">
+    <div><div id="time"></div><div id="date"></div></div>
+    <ul id="events"></ul>
+  </section>
+  <div id="mini" class="fade"></div>
+  <section id="music" class="fade" aria-label="Now playing">
+    <h1 id="title"></h1><p id="artist"></p><p id="album"></p>
+    <input id="seek" type="range" min="0" value="0" aria-label="Track position">
+    <div class="times"><span id="pos"></span><span id="dur"></span></div>
+    <div class="controls">
+      <button id="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg></button>
+      <button id="play"><svg viewBox="0 0 24 24"><path/></svg></button>
+      <button id="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M15.500 5H18v14h-2.500zM5 5v14l9.500-7z"/></svg></button>
+      <button id="output" aria-label="Change output device"><svg viewBox="0 0 24 24"><path d="M6 2h12v20H6zm6 3a1.800 1.800 0 100 3.600A1.800 1.800 0 0012 5zm0 5.500a4.500 4.500 0 100 9 4.500 4.500 0 000-9z" fill-rule="evenodd"/></svg><span id="outName"></span></button>
+    </div>
+  </section>
+  <div id="caption" class="fade" role="status"><div id="status"></div><div id="words"></div></div>
+  <button id="mic" aria-pressed="false" aria-label="Turn microphone off"><svg viewBox="0 0 24 24"><path d="M12 15a3.500 3.500 0 003.500-3.500v-5a3.500 3.500 0 00-7 0v5A3.500 3.500 0 0012 15zm6.500-3.500a6.500 6.500 0 01-13 0h-2a8.500 8.500 0 007.500 8.400V23h2v-3.100a8.500 8.500 0 007.500-8.400z"/></svg></button>
+</div>
+<nav aria-label="Demo controls"><button data-go="clock">Clock</button><button data-go="music">Music</button><button data-go="talk">Talk to it</button><button data-go="boot">Boot</button></nav>
+<dialog id="sheet" aria-labelledby="sh">
+  <header><h2 id="sh">Play on</h2><button id="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 4.600L12 10.600 18 4.600 19.400 6l-6 6 6 6-1.400 1.400-6-6-6 6L4.600 18l6-6-6-6z"/></svg></button></header>
+  <div id="devices"></div>
+  <label class="vol">Volume<input id="volume" type="range" min="0" max="100" value="55"></label>
+</dialog>
+
+<script id="vs" type="x-shader/x-vertex">
+precision highp float;
+attribute vec3 aDir;attribute vec4 aSeed;
+uniform vec2 uRes,uCenter;
+uniform float uRadius,uPhase,uTime,uForm,uGreen,uSwirl,uLevel,uPx,uMute;
+uniform vec3 uBands;
+varying vec4 vCol;
+vec3 ramp(vec3 a,vec3 b,vec3 c,float t){return t<.5?mix(a,b,t*2.):mix(b,c,t*2.-1.);}
+void main(){
+  float s=aSeed.x,ph=uPhase;
+  // A loose swarm: most particles ride a soft skin, the rest fill the middle
+  float shell=s<.68?.86+.14*aSeed.y:.15+.7*pow(aSeed.y,.6);
+  float a=ph*(.25+.35*aSeed.z)+uSwirl*(aDir.y*1.7+(1.-shell)*2.5);
+  float cs=cos(a),sn=sin(a);
+  vec3 d=vec3(cs*aDir.x-sn*aDir.z,aDir.y,sn*aDir.x+cs*aDir.z);
+  float n=sin(d.x*3.1+ph*1.1)*sin(d.y*3.7-ph*.9)+sin(d.z*4.3+ph*.7+d.x*2.)*.6;
+  float lat=abs(d.y);
+  float band=mix(mix(uBands.x,uBands.y,smoothstep(.1,.5,lat)),uBands.z,smoothstep(.5,.95,lat));
+  float spike=pow(abs(sin(atan(d.z,d.x)*5.+d.y*6.+ph*1.5)),3.);
+  float r=shell*(1.+n*.085+uLevel*.16*(.5+.5*n)+band*(.10+.32*spike));
+  vec3 p=d*r;
+  // Some embers peel off and rise
+  float ember=step(.91,aSeed.w),life=fract(uTime*(.10+.12*aSeed.z)+s*7.);
+  p=mix(p,p*(1.+life*.25)+vec3(sin(life*7.+s*40.)*.12,life*1.15,0.),ember);
+  float persp=2.9/(2.9-p.z);
+  vec2 orb=uCenter+p.xy*persp*uRadius;
+  // Dispersed: slow dust drifting up the whole screen
+  vec2 dust=vec2(fract(aSeed.y+sin(uTime*.05+s*20.)*.03),fract(aSeed.z+uTime*(.004+.010*aSeed.w)))*uRes;
+  float f=smoothstep(s*.45,s*.45+.55,uForm);
+  vec2 pos=mix(dust,orb,f);
+  vec2 rel=pos-uCenter;float tw=(1.-f)*f*3.2;
+  pos=uCenter+vec2(cos(tw)*rel.x-sin(tw)*rel.y,sin(tw)*rel.x+cos(tw)*rel.y);
+  gl_Position=vec4(pos/uRes*2.-1.,0.,1.);
+  float depth=smoothstep(-1.1,1.1,p.z);
+  gl_PointSize=uPx*mix(1.6,(.9+2.3*aSeed.w*aSeed.w)*(.65+.6*depth),f)*(1.+uLevel*.25+band*.35);
+  float heat=clamp(.16+.48*depth+.2*n+band*.45+uLevel*.18,0.,1.);
+  vec3 warm=ramp(vec3(.62,.11,.03),vec3(1.,.43,.08),vec3(1.,.84,.50),heat);
+  vec3 green=ramp(vec3(.01,.26,.15),vec3(.10,.78,.35),vec3(.74,1.,.56),heat);
+  vec3 col=mix(warm,green,smoothstep(aSeed.y*.5,aSeed.y*.5+.5,uGreen));
+  col=mix(col,vec3(dot(col,vec3(.3,.5,.2)))*.7,uMute);
+  float al=(.24+.66*depth)*mix(1.,1.-life,ember);
+  float da=step(.965,s)*(.20+.16*sin(uTime*.6+s*900.));
+  vCol=vec4(col,mix(da,al,f));
+}
+</script>
+<script id="fs" type="x-shader/x-fragment">
+precision mediump float;varying vec4 vCol;
+void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,0.,d);gl_FragColor=vec4(vCol.rgb*vCol.a*a*a,1.);}
+</script>
+<script id="gf" type="x-shader/x-fragment">
+precision highp float;uniform vec2 uC;uniform float uR,uA;uniform vec3 uCol;
+void main(){float d=length(gl_FragCoord.xy-uC)/uR;gl_FragColor=vec4(uCol*uA*(exp(-d*d*1.5)*.26+exp(-d*1.5)*.07),1.);}
+</script>
+<script>
+const $=id=>document.getElementById(id),B=document.body;
+const hm=d=>d.toLocaleTimeString('en-IE',{hour:'2-digit',minute:'2-digit',hour12:false});
+const ms=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+
+/* ---------- Sample data; the real app replaces all of this ---------- */
+const base=new Date();base.setMinutes(Math.ceil((base.getMinutes()+20)/15)*15,0,0);
+let events=[[0,'Project sync'],[105,'Gym'],[270,'Call home']].map(([m,name])=>({at:new Date(+base+m*6e4),name}));
+const tracks=[
+  {title:'Lanterns Over Water',artist:'Mira Vale',album:'Low Tide Hours',len:221,bpm:104},
+  {title:'Paper Satellites',artist:'The Night Ferry',album:'Northbound',len:198,bpm:122},
+  {title:'Slow Copper',artist:'Oren Hale',album:'Rooms We Kept',len:254,bpm:88}];
+let devices=[
+  {id:'pixel',name:'Pixel speaker',kind:'This device'},{id:'mac',name:'MacBook',kind:'Computer'},
+  {id:'phone',name:'My phone',kind:'Phone'},{id:'tv',name:'Living room TV',kind:'Can’t be controlled from here',restricted:true}];
+let track=0,pos=47,playing=true,active='pixel',connecting=null,muted=false,timers=[],ext={level:null,bands:null};
+
+/* ---------- Interface ---------- */
+function tick(){
+  const now=new Date(),left=events.filter(e=>e.at>now);
+  $('time').textContent=hm(now);
+  $('date').textContent=now.toLocaleDateString('en-IE',{weekday:'long',day:'numeric',month:'long'});
+  $('mini').replaceChildren(hm(now));
+  if(left[0]){const s=document.createElement('span');s.textContent=left[0].name+' at '+hm(left[0].at);$('mini').append(s);}
+  $('events').replaceChildren(...(left.length?left.slice(0,3):[null]).map((e,i)=>{
+    const li=document.createElement('li');
+    if(!e){li.style.display='block';li.textContent='Nothing else today';return li;}
+    const t=document.createElement('time'),n=document.createElement('div');t.textContent=hm(e.at);n.textContent=e.name;
+    if(!i){li.className='next';const s=document.createElement('small'),m=Math.max(1,Math.round((e.at-now)/6e4));
+      s.textContent='in '+(m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min');n.append(s);}
+    li.append(t,n);return li;}));
+  // Shift everything a few pixels each minute to protect the OLED screen
+  const k=now.getMinutes();$('app').style.transform=`translate(${[0,3,5,3,0,-3,-5,-3][k%8]}px,${[0,2,0,-2][k%4]}px)`;
+}
+function fill(r){r.style.setProperty('--p',(r.value-r.min)/(r.max-r.min)*100+'%');}
+function showPos(){$('seek').value=pos;fill($('seek'));$('pos').textContent=ms(pos);}
+function showTrack(){
+  const t=tracks[track];$('title').textContent=t.title;$('artist').textContent=t.artist;$('album').textContent=t.album;
+  $('seek').max=t.len;$('dur').textContent=ms(t.len);showPos();
+  $('play').querySelector('path').setAttribute('d',playing?'M7 5h3.500v14H7zM13.500 5H17v14h-3.500z':'M8 5v14l11-7z');
+  $('play').setAttribute('aria-label',playing?'Pause':'Play');
+  $('outName').textContent=(devices.find(d=>d.id===active)||{name:'Choose a device'}).name;
+}
+function skip(n){track=(track+n+tracks.length)%tracks.length;pos=0;showTrack();}
+function showDevices(){
+  $('devices').replaceChildren(...devices.map(d=>{
+    const b=document.createElement('button'),ic=$('output').querySelector('svg').cloneNode(true),n=document.createElement('span'),s=document.createElement('small');
+    n.textContent=d.name;s.textContent=connecting===d.id?'Connecting…':d.id===active?'Playing here':d.kind;
+    b.disabled=!!d.restricted;b.setAttribute('aria-pressed',String(d.id===active));b.append(ic,n,s);
+    b.onclick=()=>{if(d.id===active)return;connecting=d.id;showDevices();
+      setTimeout(()=>{if(connecting!==d.id)return;active=d.id;connecting=null;showDevices();showTrack();},900);};
+    return b;}));
+}
+function nav(){for(const b of document.querySelectorAll('nav button'))
+  b.setAttribute('aria-pressed',String(b.dataset.go==='talk'?!['off','boot'].includes(B.dataset.talk):b.dataset.go===B.dataset.talk||B.dataset.talk==='off'&&b.dataset.go===B.dataset.view));}
+function setView(v){B.dataset.view=v;if(v!=='music'&&$('sheet').open)$('sheet').close();nav();}
+function setTalk(s,words=''){
+  B.dataset.talk=s;
+  if(s!=='off'){$('status').textContent={listening:'Listening',thinking:'Thinking',speaking:'',boot:''}[s];$('words').textContent=words;}
+  nav();
+}
+function stopTalk(){timers.forEach(clearTimeout);timers=[];setTalk('off');}
+function demoBoot(){stopTalk();setView('clock');setTalk('boot','Atom');timers.push(setTimeout(()=>setTalk('off'),5200));}
+function demoTalk(){
+  stopTalk();if(muted)return;
+  if($('sheet').open)$('sheet').close();
+  const e=events.find(e=>e.at>new Date()),q='What’s next on my calendar?';
+  const a=e?`${e.name} at ${hm(e.at)}. You have time for a coffee first.`:'Nothing else today. The evening is yours.';
+  setTalk('listening');
+  [[1100,'listening',q],[2800,'thinking',q],[5000,'speaking',a],[10000,'off']].forEach(([t,s,w])=>timers.push(setTimeout(()=>setTalk(s,w),t)));
+}
+$('seek').oninput=e=>{pos=+e.target.value;showPos();};
+$('volume').oninput=e=>fill(e.target);
+$('play').onclick=()=>{playing=!playing;showTrack();};
+$('prev').onclick=()=>pos>4?(pos=0,showPos()):skip(-1);
+$('next').onclick=()=>skip(1);
+$('output').onclick=()=>{showDevices();$('sheet').showModal();};
+$('close').onclick=()=>$('sheet').close();
+$('sheet').onclick=e=>{if(e.target===$('sheet'))$('sheet').close();};
+$('slot').onclick=()=>demoTalk();
+$('mic').onclick=()=>{muted=!muted;if(muted)stopTalk();$('mic').setAttribute('aria-pressed',String(muted));$('mic').setAttribute('aria-label',muted?'Turn microphone on':'Turn microphone off');};
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{if(b.dataset.go==='talk')demoTalk();else if(b.dataset.go==='boot')demoBoot();else{stopTalk();setView(b.dataset.go);}};
+
+/* Hooks for the real app. Levels are 0..1; pass null to go back to the simulation. */
+window.display={setView,setTalk,setLevel:v=>ext.level=v,setBands:v=>ext.bands=v,
+  setEvents:v=>{events=v;tick();},setDevices:(v,id)=>{devices=v;active=id;showDevices();showTrack();}};
+
+/* #music, #clock/speaking, ... open a scene directly; add ?clean to hide the demo buttons */
+if(location.search.includes('clean'))B.classList.add('nodemo');
+const [v0,t0]=location.hash.slice(1).split('/');
+setView(v0==='music'?'music':'clock');
+if(v0==='boot')setTalk('boot','Atom');
+if(['listening','thinking','speaking'].includes(t0))setTalk(t0,t0==='speaking'?'Project sync is next. You have time for a coffee first.':'What’s next on my calendar?');
+tick();setInterval(tick,1000);showTrack();fill($('volume'));
+
+/* ---------- Particles ---------- */
+const canvas=$('c'),gl=canvas.getContext('webgl',{antialias:false,alpha:false});
+if(gl){
+  const prog=(v,f)=>{const p=gl.createProgram();
+    for(const [t,s] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
+      if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));gl.attachShader(p,o);}
+    gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+    const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+    for(let i=0;i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k]=gl.getUniformLocation(p,k);}
+    return{p,u};};
+  const P=prog($('vs').textContent,$('fs').textContent),G=prog('attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}',$('gf').textContent);
+  const N=9000,data=new Float32Array(N*7);
+  for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.399963;
+    data.set([Math.cos(a)*r,y,Math.sin(a)*r,Math.random(),Math.random(),Math.random(),Math.random()],i*7);}
+  const buf=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return b;};
+  const pb=buf(data),qb=buf(new Float32Array([-1,-1,3,-1,-1,3]));
+  const aD=gl.getAttribLocation(P.p,'aDir'),aS=gl.getAttribLocation(P.p,'aSeed'),aQ=gl.getAttribLocation(G.p,'a');
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+  const calm=matchMedia('(prefers-reduced-motion: reduce)').matches?.25:1;
+  const c={form:0,green:B.dataset.view==='music'?1:0,swirl:.4,speed:.5,level:0,b0:0,b1:0,b2:0,mute:0,x:null,y:0,r:0,ox:0,oy:0};
+  let phase=2,time=0,beat=0,last=performance.now(),shown=0;
+  const ease=(k,v,rate,dt)=>c[k]+=(v-c[k])*(1-Math.exp(-dt*rate));
+  function frame(now){
+    requestAnimationFrame(frame);
+    const dt=Math.min((now-last)/1000,.05);last=now;
+    const view=B.dataset.view,talk=B.dataset.talk,music=view==='music',talking=talk!=='off';
+    if(music&&playing){pos+=dt;if(pos>=tracks[track].len)skip(1);if(now-shown>250){shown=now;if(document.activeElement!==$('seek')||!$('seek').matches(':active'))showPos();}}
+    time+=dt;
+    // Simulated beat and voice, used until the app supplies real levels
+    beat+=dt*tracks[track].bpm/60;
+    const bp=beat%1,on=music&&playing?(talking?.18:1):0;
+    const bands=ext.bands||[Math.exp(-bp*4.5),Math.exp(-((beat+.5)%1)*5)*.8,(.35+.65*Math.abs(Math.sin(beat*5.1)*Math.sin(beat*1.7)))*.7];
+    bands.forEach((b,i)=>ease('b'+i,b*on*calm,i?14:20,dt));
+    const voice=talk==='speaking'?Math.max(0,.45+.35*Math.sin(time*7.3)*Math.sin(time*2.1)+.2*Math.sin(time*13)):talk==='listening'?Math.max(0,.3+.3*Math.sin(time*5.1)*Math.sin(time*1.3)):0;
+    ease('level',(talking?ext.level??voice:0)*calm,12,dt);
+    c.form+=Math.sign((music||talking?1:0)-c.form)*Math.min(Math.abs((music||talking?1:0)-c.form),dt*.75);
+    ease('green',music&&!talking?1:0,2.6,dt);ease('mute',muted?1:0,4,dt);
+    ease('swirl',talk==='thinking'?2.6:music&&!talking?.7:.35,2.5,dt);
+    ease('speed',(talk==='thinking'?2.6:talking?.9:music?(playing?1.1:.2):.35)*(muted?.4:1),3,dt);
+    phase+=dt*c.speed*calm;
+    const s=Math.min(devicePixelRatio||1,2),w=Math.round(innerWidth*s),h=Math.round(innerHeight*s);
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    gl.viewport(0,0,w,h);
+    const R=$('slot').getBoundingClientRect(),tx=R.left+R.width/2,ty=innerHeight-(R.top+R.height/2),tr=R.width*.40;
+    if(c.x===null){c.x=tx;c.y=ty;c.r=tr;}
+    ease('x',tx,3.5,dt);ease('y',ty,3.5,dt);ease('r',tr,3.5,dt);
+    // Sway across two beats and hop on each one
+    ease('ox',Math.sin(beat*Math.PI/2)*.22*on*calm,7,dt);ease('oy',(Math.abs(Math.sin(beat*Math.PI))*.16-.06)*on*calm,12,dt);
+    const X=(c.x+c.ox*c.r)*s,Y=(c.y+c.oy*c.r)*s,rad=c.r*s*(1+c.b0*.06);
+    const wc=[1,.36,.08],gc=[.08,.72,.30],m=c.mute*.8;
+    gl.clearColor(.043,.027,.024,1);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(G.p);gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.enableVertexAttribArray(aQ);gl.vertexAttribPointer(aQ,2,gl.FLOAT,false,0,0);
+    gl.uniform2f(G.u.uC,X,Y);gl.uniform1f(G.u.uR,rad);gl.uniform1f(G.u.uA,c.form*c.form*(.8+c.level*.6+c.b0*.4)*(1-m));
+    gl.uniform3f(G.u.uCol,...wc.map((a,i)=>a+(gc[i]-a)*c.green));gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.useProgram(P.p);gl.bindBuffer(gl.ARRAY_BUFFER,pb);
+    gl.enableVertexAttribArray(aD);gl.enableVertexAttribArray(aS);
+    gl.vertexAttribPointer(aD,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(aS,4,gl.FLOAT,false,28,12);
+    const u=P.u;gl.uniform2f(u.uRes,w,h);gl.uniform2f(u.uCenter,X,Y);gl.uniform3f(u.uBands,c.b0,c.b1,c.b2);
+    for(const [k,v] of Object.entries({uRadius:rad,uPhase:phase,uTime:time,uForm:c.form,uGreen:c.green,uSwirl:c.swirl,uLevel:c.level,uPx:Math.max(1.5,c.r/75)*s,uMute:c.mute}))gl.uniform1f(u[k],v);
+    gl.drawArrays(gl.POINTS,0,N);
+  }
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

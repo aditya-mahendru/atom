@@ -1,0 +1,16 @@
+local.properties
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+.idea/
+.cxx/
+captures/
+*.jks
+*.keystore
+.cache/
+.claude-runs/
+.claude/settings.local.json
+token-usage.csv
+.DS_Store
