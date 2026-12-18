@@ -12,10 +12,16 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.atom.app.R
+import com.atom.app.wakeword.WakeWordDetector
+import com.atom.app.wakeword.WakeWordMonitor
+import com.atom.app.wakeword.WakeWordSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Keeps listening with the screen off, like a speaker. Started explicitly from the UI (not on
@@ -43,6 +49,41 @@ class CaptureService : Service() {
         }
         createNotificationChannel()
         runningInstance = this
+        // Off the main thread: building the ONNX sessions is too slow to risk blocking onCreate().
+        scope.launch { runWakeWordDetection() }
+    }
+
+    private suspend fun runWakeWordDetection() {
+        val detector = try {
+            WakeWordDetector(
+                melspectrogramModel = assets.open("wakeword/melspectrogram.onnx").use { it.readBytes() },
+                embeddingModel = assets.open("wakeword/embedding_model.onnx").use { it.readBytes() },
+                wakeWordModel = assets.open("wakeword/alexa_v0.1.onnx").use { it.readBytes() },
+                threshold = WakeWordSettings(this).threshold,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("CaptureService", "Failed to initialize wake word detection", e)
+            return
+        }
+        try {
+            val monitor = WakeWordMonitor(AtomAudioBus, detector)
+            coroutineScope {
+                launch { monitor.detections.collect { Log.i("CaptureService", "Wake word detected") } }
+                monitor.run()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("CaptureService", "Wake word detection failed", e)
+        } finally {
+            // Only reached once collection has actually stopped (cancellation included), never
+            // while detector.process() might still be running on another thread: closing a native
+            // ONNX session out from under an in-flight call risks a native crash, not just a
+            // caught Kotlin exception.
+            detector.close()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -64,7 +105,7 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         controller.mute()
-        scope.cancel()
+        scope.cancel() // triggers runWakeWordDetection()'s own finally, asynchronously but safely ordered
         runningInstance = null
         super.onDestroy()
     }

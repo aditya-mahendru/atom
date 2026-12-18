@@ -16,6 +16,12 @@ android {
         versionName = "0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // The Pixel 7 (and every other phone this targets) is arm64-v8a only. onnxruntime-android
+        // bundles native libraries for every ABI; without this the debug APK is ~160MB instead of ~25MB.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -49,6 +55,9 @@ android {
         // Deliberately not actionable: these just nag that a pinned version (AGP/Kotlin/compileSdk/
         // a library) isn't the newest one, which CLAUDE.md's pinning policy already covers.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "OldTargetApi", "ObsoleteLintCustomCheck")
+        // This targets one physical Pixel 7, never ChromeOS/an x86_64 emulator, so there's
+        // nothing to fix - the arm64-v8a-only abiFilters above is deliberate (see its own comment).
+        disable += "ChromeOsAbiSupport"
     }
 }
 
@@ -79,6 +88,16 @@ tasks.register<JacocoReport>("jacocoDebugReport") {
     executionData.setFrom(layout.buildDirectory.file("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"))
 }
 
+configurations {
+    // Unit tests run on the host JVM, not a device, so they need the desktop onnxruntime
+    // build instead of onnxruntime-android - without this exclude, both end up on the test
+    // classpath (onnxruntime-android via `implementation`, inherited by the test variant) and
+    // collide, since they publish the same ai.onnxruntime.* classes with different native libs.
+    testImplementation {
+        exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -89,9 +108,11 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.onnxruntime.desktop)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.test.ext.junit)
