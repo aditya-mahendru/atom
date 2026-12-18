@@ -16,6 +16,9 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=1024]
+        # The wake word ONNX models (story 3) are legitimate binary assets just over 1MB each,
+        # not accidental large-file commits.
+        exclude: ^app/src/(main/assets|test/resources)/wakeword/.*\.(onnx|wav)$
       - id: detect-private-key
 
   # Secrets: blocks the commit before a key ever reaches GitLab
