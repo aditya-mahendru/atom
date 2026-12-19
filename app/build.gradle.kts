@@ -47,6 +47,10 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // android.util.Log calls (OpenAiTextToSpeech's failure logging) would otherwise throw
+            // "not mocked" in a plain JVM unit test - this makes every mocked Android framework
+            // method return a default value instead, same as the real class being a no-op.
+            isReturnDefaultValues = true
         }
     }
 
