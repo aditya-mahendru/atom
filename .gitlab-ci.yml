@@ -175,7 +175,7 @@ sonarqube:
       -Dsonar.sources=app/src/main/java
       -Dsonar.tests=app/src/test/java
       -Dsonar.exclusions=.cache/**
-      -Dsonar.coverage.exclusions=**/*Service.kt,**/*Activity.kt,**/Mic*Source.kt,**/ApiKeyStore.kt
+      -Dsonar.coverage.exclusions=**/*Service.kt,**/*Activity.kt,**/Mic*Source.kt,**/ApiKeyStore.kt,**/AndroidTextToSpeech.kt,**/MediaPlayerPlayback.kt
       -Dsonar.qualitygate.wait=true
       $EXTRA
   rules:

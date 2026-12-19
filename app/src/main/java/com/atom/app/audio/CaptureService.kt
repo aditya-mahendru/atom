@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.atom.app.R
+import com.atom.app.agent.AgentResult
 import com.atom.app.agent.LlmAgent
 import com.atom.app.agent.OpenAiChatModel
 import com.atom.app.agent.OpenAiLlmAgent
@@ -21,6 +22,12 @@ import com.atom.app.speech.CommandRecorder
 import com.atom.app.speech.TranscriptionResult
 import com.atom.app.speech.WhisperSpeechToText
 import com.atom.app.speech.logSafeSummary
+import com.atom.app.tts.AndroidTextToSpeech
+import com.atom.app.tts.FallbackTextToSpeech
+import com.atom.app.tts.OpenAiTextToSpeech
+import com.atom.app.tts.TextToSpeech
+import com.atom.app.tts.playMp3
+import com.atom.app.tts.speakSentences
 import com.atom.app.wakeword.WakeWordDetector
 import com.atom.app.wakeword.WakeWordMonitor
 import com.atom.app.wakeword.WakeWordSettings
@@ -79,6 +86,11 @@ class CaptureService : Service() {
         val apiKey = { ApiKeyStore(this).openAiApiKey }
         val speechToText = WhisperSpeechToText(apiKey = apiKey)
         val agent: LlmAgent = OpenAiLlmAgent(OpenAiChatModel(apiKey = apiKey))
+        val androidTts = AndroidTextToSpeech(this)
+        val tts: TextToSpeech = FallbackTextToSpeech(
+            primary = OpenAiTextToSpeech(apiKey = apiKey, play = { bytes -> playMp3(bytes, cacheDir) }),
+            fallback = androidTts,
+        )
         val commandRecorder = CommandRecorder()
         try {
             val monitor = WakeWordMonitor(AtomAudioBus, detector)
@@ -92,6 +104,17 @@ class CaptureService : Service() {
                         if (result is TranscriptionResult.Success) {
                             val reply = agent.respond(result.text)
                             Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
+                            if (reply is AgentResult.Success) {
+                                // suppressed, not mute()/unmute(): the mic stays physically
+                                // capturing, so there's nothing for the user's own manual mute
+                                // (via the notification) to race against while Atom is speaking.
+                                monitor.suppressed = true
+                                try {
+                                    tts.speakSentences(reply.text)
+                                } finally {
+                                    monitor.suppressed = false
+                                }
+                            }
                         }
                     }
                 }
@@ -107,6 +130,7 @@ class CaptureService : Service() {
             // ONNX session out from under an in-flight call risks a native crash, not just a
             // caught Kotlin exception.
             detector.close()
+            androidTts.shutdown()
         }
     }
 
