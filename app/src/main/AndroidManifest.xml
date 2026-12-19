@@ -4,9 +4,15 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Despite AlarmManager.setAlarmClock() being the API meant for alarm-clock apps, lint (and
+         Android 12+ at runtime) still requires this declared explicitly. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- For the brief bridging wake lock in ReminderAlarmReceiver. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="false"
@@ -31,6 +37,15 @@
             android:name=".audio.CaptureService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".timers.RingingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".timers.ReminderAlarmReceiver"
+            android:exported="false" />
 
     </application>
 
