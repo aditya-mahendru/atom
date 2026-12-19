@@ -12,8 +12,13 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.atom.app.R
+import com.atom.app.agent.LlmAgent
+import com.atom.app.agent.OpenAiChatModel
+import com.atom.app.agent.OpenAiLlmAgent
+import com.atom.app.agent.logSafeSummary as agentLogSafeSummary
 import com.atom.app.secrets.ApiKeyStore
 import com.atom.app.speech.CommandRecorder
+import com.atom.app.speech.TranscriptionResult
 import com.atom.app.speech.WhisperSpeechToText
 import com.atom.app.speech.logSafeSummary
 import com.atom.app.wakeword.WakeWordDetector
@@ -71,7 +76,9 @@ class CaptureService : Service() {
             Log.e("CaptureService", "Failed to initialize wake word detection", e)
             return
         }
-        val speechToText = WhisperSpeechToText(apiKey = { ApiKeyStore(this).whisperApiKey })
+        val apiKey = { ApiKeyStore(this).openAiApiKey }
+        val speechToText = WhisperSpeechToText(apiKey = apiKey)
+        val agent: LlmAgent = OpenAiLlmAgent(OpenAiChatModel(apiKey = apiKey))
         val commandRecorder = CommandRecorder()
         try {
             val monitor = WakeWordMonitor(AtomAudioBus, detector)
@@ -82,6 +89,10 @@ class CaptureService : Service() {
                         val audio = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
                         val result = speechToText.transcribe(audio, SAMPLE_RATE_HZ)
                         Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
+                        if (result is TranscriptionResult.Success) {
+                            val reply = agent.respond(result.text)
+                            Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
+                        }
                     }
                 }
                 monitor.run()

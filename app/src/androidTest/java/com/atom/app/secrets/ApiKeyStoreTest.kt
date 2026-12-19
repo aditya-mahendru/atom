@@ -21,22 +21,22 @@ class ApiKeyStoreTest {
 
     @After
     fun clearStoredKey() {
-        ApiKeyStore(context).whisperApiKey = null
+        ApiKeyStore(context).openAiApiKey = null
     }
 
     @Test
     fun roundTripsAKeyThroughEncryption() {
         val store = ApiKeyStore(context)
 
-        store.whisperApiKey = "sk-test-12345"
+        store.openAiApiKey = "sk-test-12345"
 
-        assertEquals("sk-test-12345", store.whisperApiKey)
+        assertEquals("sk-test-12345", store.openAiApiKey)
     }
 
     @Test
     fun theValueOnDiskIsNotThePlaintextKey() {
         val store = ApiKeyStore(context)
-        store.whisperApiKey = "sk-super-secret-value"
+        store.openAiApiKey = "sk-super-secret-value"
 
         val rawStoredValue = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
             .getString("whisper_api_key", null)
@@ -49,26 +49,26 @@ class ApiKeyStoreTest {
     @Test
     fun settingNullRemovesTheStoredKey() {
         val store = ApiKeyStore(context)
-        store.whisperApiKey = "sk-temporary"
+        store.openAiApiKey = "sk-temporary"
 
-        store.whisperApiKey = null
+        store.openAiApiKey = null
 
-        assertNull(store.whisperApiKey)
+        assertNull(store.openAiApiKey)
     }
 
     @Test
     fun overwritingReplacesThePreviousValue() {
         val store = ApiKeyStore(context)
-        store.whisperApiKey = "sk-first"
-        store.whisperApiKey = "sk-second"
+        store.openAiApiKey = "sk-first"
+        store.openAiApiKey = "sk-second"
 
-        assertEquals("sk-second", store.whisperApiKey)
+        assertEquals("sk-second", store.openAiApiKey)
     }
 
     @Test
     fun gettingAValueWhenNothingWasEverStoredReturnsNull() {
         context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit { clear() }
 
-        assertNull(ApiKeyStore(context).whisperApiKey)
+        assertNull(ApiKeyStore(context).openAiApiKey)
     }
 }

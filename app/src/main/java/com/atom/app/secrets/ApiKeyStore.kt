@@ -16,7 +16,11 @@ private const val KEY_ALIAS = "atom_api_keys"
 private const val TRANSFORMATION = "AES/GCM/NoPadding"
 private const val GCM_TAG_LENGTH_BITS = 128
 private const val PREFS_NAME = "atom_secrets"
-private const val PREF_WHISPER_KEY = "whisper_api_key"
+// The stored pref key name stays "whisper_api_key" even though this now also holds the key used
+// for the LLM agent - it's the same OpenAI key, and renaming the stored name would make whatever
+// key is already saved on the phone unreadable after this update (Kotlin property name below is
+// the current, accurate one; only the on-disk key name is frozen for backward compatibility).
+private const val PREF_OPENAI_KEY = "whisper_api_key"
 
 /**
  * API keys, encrypted at rest with an AES-256-GCM key held in the Android Keystore - the key
@@ -31,10 +35,11 @@ private const val PREF_WHISPER_KEY = "whisper_api_key"
 class ApiKeyStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    var whisperApiKey: String?
-        get() = prefs.getString(PREF_WHISPER_KEY, null)?.let { decrypt(it) }
+    /** One OpenAI key, used for both Whisper transcription and the chat-completions LLM agent. */
+    var openAiApiKey: String?
+        get() = prefs.getString(PREF_OPENAI_KEY, null)?.let { decrypt(it) }
         set(value) = prefs.edit {
-            if (value == null) remove(PREF_WHISPER_KEY) else putString(PREF_WHISPER_KEY, encrypt(value))
+            if (value == null) remove(PREF_OPENAI_KEY) else putString(PREF_OPENAI_KEY, encrypt(value))
         }
 
     private fun secretKey(): SecretKey {
