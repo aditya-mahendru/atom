@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.atom.app.R
 import com.atom.app.agent.AgentResult
+import com.atom.app.agent.CurrentTimeTool
 import com.atom.app.agent.LlmAgent
 import com.atom.app.agent.OpenAiChatModel
 import com.atom.app.agent.OpenAiLlmAgent
@@ -22,6 +23,16 @@ import com.atom.app.speech.CommandRecorder
 import com.atom.app.speech.TranscriptionResult
 import com.atom.app.speech.WhisperSpeechToText
 import com.atom.app.speech.logSafeSummary
+import com.atom.app.timers.CancelReminderTool
+import com.atom.app.timers.ListRemindersTool
+import com.atom.app.timers.ReminderManager
+import com.atom.app.timers.ReminderScheduler
+import com.atom.app.timers.ReminderStore
+import com.atom.app.timers.RingingService
+import com.atom.app.timers.SetAlarmTool
+import com.atom.app.timers.SetTimerTool
+import com.atom.app.timers.StopRingingTool
+import com.atom.app.timers.isStopCommand
 import com.atom.app.tts.AndroidTextToSpeech
 import com.atom.app.tts.FallbackTextToSpeech
 import com.atom.app.tts.OpenAiTextToSpeech
@@ -85,7 +96,23 @@ class CaptureService : Service() {
         }
         val apiKey = { ApiKeyStore(this).openAiApiKey }
         val speechToText = WhisperSpeechToText(apiKey = apiKey)
-        val agent: LlmAgent = OpenAiLlmAgent(OpenAiChatModel(apiKey = apiKey))
+        val reminders = ReminderManager(ReminderStore(this), ReminderScheduler(this))
+        // Defensive: guarantees every persisted reminder still has an OS-level alarm actually
+        // scheduled, even if the process died at some unlucky point between the two.
+        reminders.rescheduleAll()
+        val agent: LlmAgent = OpenAiLlmAgent(
+            OpenAiChatModel(apiKey = apiKey),
+            tools = listOf(
+                CurrentTimeTool(),
+                SetTimerTool(reminders),
+                SetAlarmTool(reminders),
+                ListRemindersTool(reminders),
+                CancelReminderTool(reminders),
+                StopRingingTool(stopRinging = {
+                    startService(Intent(this, RingingService::class.java).setAction(RingingService.ACTION_STOP))
+                }),
+            ),
+        )
         val androidTts = AndroidTextToSpeech(this)
         val tts: TextToSpeech = FallbackTextToSpeech(
             primary = OpenAiTextToSpeech(apiKey = apiKey, play = { bytes -> playMp3(bytes, cacheDir) }),
@@ -102,17 +129,22 @@ class CaptureService : Service() {
                         val result = speechToText.transcribe(audio, SAMPLE_RATE_HZ)
                         Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
                         if (result is TranscriptionResult.Success) {
-                            val reply = agent.respond(result.text)
-                            Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
-                            if (reply is AgentResult.Success) {
-                                // suppressed, not mute()/unmute(): the mic stays physically
-                                // capturing, so there's nothing for the user's own manual mute
-                                // (via the notification) to race against while Atom is speaking.
-                                monitor.suppressed = true
-                                try {
-                                    tts.speakSentences(reply.text)
-                                } finally {
-                                    monitor.suppressed = false
+                            if (isStopCommand(result.text) && RingingService.ringingReminderId != null) {
+                                Log.i("CaptureService", "\"Stop\" silencing a ringing timer, no LLM call")
+                                startService(Intent(this@CaptureService, RingingService::class.java).setAction(RingingService.ACTION_STOP))
+                            } else {
+                                val reply = agent.respond(result.text)
+                                Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
+                                if (reply is AgentResult.Success) {
+                                    // suppressed, not mute()/unmute(): the mic stays physically
+                                    // capturing, so there's nothing for the user's own manual mute
+                                    // (via the notification) to race against while Atom is speaking.
+                                    monitor.suppressed = true
+                                    try {
+                                        tts.speakSentences(reply.text)
+                                    } finally {
+                                        monitor.suppressed = false
+                                    }
                                 }
                             }
                         }
