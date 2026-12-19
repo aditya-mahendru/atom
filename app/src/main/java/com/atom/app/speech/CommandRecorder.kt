@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.takeWhile
 class CommandRecorder(
     private val silenceRmsThreshold: Double = 300.0,
     private val silenceDurationMs: Long = 1_200,
-    private val maxDurationMs: Long = 15_000,
+    // Public: a clip at this length means recording hit the cap without ever seeing silence,
+    // which callers that loop unbounded (listening for "stop" without a wake word between
+    // ringing announcements) need to tell apart from a genuine, brief utterance.
+    val maxDurationMs: Long = 15_000,
 ) {
     suspend fun recordUntilSilence(frames: Flow<ShortArray>): ShortArray {
         val samples = mutableListOf<Short>()

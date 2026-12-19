@@ -48,7 +48,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+// CommandRecorder stops after silenceDurationMs (1,200ms) of silence from the very start if
+// nothing was said at all, so any clip at or barely above that duration couldn't contain real
+// speech - the margin is just large enough to not false-negative on a very short word like "stop".
+private const val MIN_SPOKEN_AUDIO_MS = 1_400L
 
 /**
  * Keeps listening with the screen off, like a speaker. Started explicitly from the UI (not on
@@ -129,7 +135,7 @@ class CaptureService : Service() {
                         val result = speechToText.transcribe(audio, SAMPLE_RATE_HZ)
                         Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
                         if (result is TranscriptionResult.Success) {
-                            if (isStopCommand(result.text) && RingingService.ringingReminderId != null) {
+                            if (isStopCommand(result.text) && RingingService.ringingReminderId.value != null) {
                                 Log.i("CaptureService", "\"Stop\" silencing a ringing timer, no LLM call")
                                 startService(Intent(this@CaptureService, RingingService::class.java).setAction(RingingService.ACTION_STOP))
                             } else {
@@ -150,6 +156,7 @@ class CaptureService : Service() {
                         }
                     }
                 }
+                launch { listenForStopWhileRinging(commandRecorder, speechToText) }
                 monitor.run()
             }
         } catch (e: CancellationException) {
@@ -163,6 +170,47 @@ class CaptureService : Service() {
             // caught Kotlin exception.
             detector.close()
             androidTts.shutdown()
+        }
+    }
+
+    /**
+     * Once something is already ringing loudly, requiring the wake word first before "stop"
+     * works isn't what anyone reasonably expects from an alarm - unlike every other command, this
+     * one listens directly, without "alexa" first. Only actually records during the quiet gaps
+     * between announcements ([RingingService.isAnnouncing]): recording through the announcement
+     * itself would feed Atom's own voice to Whisper as if it were the user, every single cycle.
+     *
+     * `while (true)` rather than an explicit `isActive` check: every suspend call in this loop
+     * ([kotlinx.coroutines.flow.first], [CommandRecorder.recordUntilSilence],
+     * [WhisperSpeechToText.transcribe]) already propagates cancellation on its own, the same as
+     * any other structured-concurrency coroutine - an extra check here would just be redundant.
+     */
+    private suspend fun listenForStopWhileRinging(commandRecorder: CommandRecorder, speechToText: WhisperSpeechToText) {
+        while (true) {
+            RingingService.ringingReminderId.first { it != null }
+            while (RingingService.ringingReminderId.value != null) {
+                RingingService.isAnnouncing.first { !it }
+                if (RingingService.ringingReminderId.value == null) break
+                val audio = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
+                // CommandRecorder's own silence threshold (300 RMS) and WhisperSpeechToText's
+                // pre-check (50 RMS) aren't calibrated to agree, so neither "too short" nor "hit
+                // the cap" can be trusted to mean the same thing to both. Too short (near-total
+                // silence from the start, well under MIN_SPOKEN_AUDIO_MS) can't contain real
+                // speech. Hit the cap (loud-enough ambient noise that CommandRecorder's own
+                // silence detection never triggered at all) is continuous noise, not a brief
+                // utterance - a genuine "stop" would have been followed by its own trailing
+                // silence well before 15s, even in an ordinarily noisy room. Skip transcribing
+                // either case, rather than looping an unbounded number of paid calls for as long
+                // as the room is too quiet or too loud for CommandRecorder to tell "said nothing"
+                // apart from "said something".
+                val durationMs = audio.size * 1_000L / SAMPLE_RATE_HZ
+                if (durationMs < MIN_SPOKEN_AUDIO_MS || durationMs >= commandRecorder.maxDurationMs) continue
+                val result = speechToText.transcribe(audio, SAMPLE_RATE_HZ)
+                if (result is TranscriptionResult.Success && isStopCommand(result.text)) {
+                    Log.i("CaptureService", "\"Stop\" silencing a ringing timer, no wake word, no LLM call")
+                    startService(Intent(this, RingingService::class.java).setAction(RingingService.ACTION_STOP))
+                }
+            }
         }
     }
 

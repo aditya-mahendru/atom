@@ -25,6 +25,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -45,10 +48,20 @@ class RingingService : Service() {
         const val EXTRA_KIND = "reminder_kind"
         const val ACTION_STOP = "com.atom.app.timers.action.STOP"
 
-        /** Set only while something is actively ringing - lets [com.atom.app.audio.CaptureService]
-         * recognize "stop" as silencing a timer without a call to the LLM. */
-        @Volatile var ringingReminderId: String? = null
-            private set
+        /** Non-null only while something is actively ringing. [com.atom.app.audio.CaptureService]
+         * reacts to it directly (via [kotlinx.coroutines.flow.first]/`collect`, not polling) to
+         * recognize "stop" without a call to the LLM, *and* without needing the wake word first -
+         * once something is already ringing loudly, requiring "alexa" first before "stop" works
+         * isn't what anyone reasonably expects from an alarm. */
+        private val _ringingReminderId = MutableStateFlow<String?>(null)
+        val ringingReminderId: StateFlow<String?> = _ringingReminderId.asStateFlow()
+
+        /** True only while actually outputting an announcement. Listening for "stop" without the
+         * wake word means recording continuously while ringing - without gating on this, that
+         * recording would pick up the announcement's own loud audio as "speech" and send it to
+         * Whisper every cycle, instead of listening during the quiet gaps between announcements. */
+        private val _isAnnouncing = MutableStateFlow(false)
+        val isAnnouncing: StateFlow<Boolean> = _isAnnouncing.asStateFlow()
     }
 
     // The job and its TTS engine are constructed together and swapped into place in one atomic
@@ -84,7 +97,7 @@ class RingingService : Service() {
         }
 
         ReminderManager(ReminderStore(this), ReminderScheduler(this)).consume(id)
-        ringingReminderId = id
+        _ringingReminderId.value = id
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, buildNotification(name, kindLabel), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -119,7 +132,7 @@ class RingingService : Service() {
     }
 
     private suspend fun announce(name: String, kindLabel: String, androidFallback: AndroidTextToSpeech, myRinging: () -> RingState.Ringing) {
-        val text = "Your $name $kindLabel is done."
+        val text = announcementText(name, kindLabel)
         // Synthesized at most once per ring: the cloud call's bytes are captured here and replayed
         // directly on every later loop, instead of paying for (and waiting on) the same OpenAI TTS
         // request again every 4 seconds for as long as nobody silences it.
@@ -133,7 +146,12 @@ class RingingService : Service() {
         val startedAt = System.currentTimeMillis()
         while (coroutineContext.isActive && System.currentTimeMillis() - startedAt < MAX_RING_DURATION_MS) {
             val audio = cachedAudio
-            if (audio != null) playMp3(audio, cacheDir) else speaker.speak(text)
+            _isAnnouncing.value = true
+            try {
+                if (audio != null) playMp3(audio, cacheDir) else speaker.speak(text)
+            } finally {
+                _isAnnouncing.value = false
+            }
             delay(ANNOUNCEMENT_INTERVAL_MS)
         }
         if (!coroutineContext.isActive) return // already cancelled - stopRinging()/startRinging() already own cleanup
@@ -145,7 +163,7 @@ class RingingService : Service() {
         // compareAndSet-over-getAndSet reasoning CaptureController's own job-completion handler uses).
         if (state.compareAndSet(myRinging(), RingState.Idle)) {
             androidFallback.shutdown()
-            ringingReminderId = null
+            _ringingReminderId.value = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -156,7 +174,7 @@ class RingingService : Service() {
             it.job.cancel()
             it.tts.shutdown()
         }
-        ringingReminderId = null
+        _ringingReminderId.value = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -166,7 +184,7 @@ class RingingService : Service() {
             it.job.cancel()
             it.tts.shutdown()
         }
-        ringingReminderId = null
+        _ringingReminderId.value = null
         scope.cancel()
         super.onDestroy()
     }

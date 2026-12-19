@@ -17,7 +17,7 @@ class StopRingingTool(private val stopRinging: () -> Unit) : Tool {
     override val parametersSchema = noArgumentsSchema()
 
     override suspend fun call(argumentsJson: String): ToolOutcome {
-        if (RingingService.ringingReminderId == null) return ToolOutcome.Failure("nothing is currently ringing")
+        if (RingingService.ringingReminderId.value == null) return ToolOutcome.Failure("nothing is currently ringing")
 
         stopRinging()
         return ToolOutcome.Success("Stopped the ringing.")
