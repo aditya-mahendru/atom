@@ -12,6 +12,10 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.atom.app.R
+import com.atom.app.secrets.ApiKeyStore
+import com.atom.app.speech.CommandRecorder
+import com.atom.app.speech.WhisperSpeechToText
+import com.atom.app.speech.logSafeSummary
 import com.atom.app.wakeword.WakeWordDetector
 import com.atom.app.wakeword.WakeWordMonitor
 import com.atom.app.wakeword.WakeWordSettings
@@ -67,10 +71,19 @@ class CaptureService : Service() {
             Log.e("CaptureService", "Failed to initialize wake word detection", e)
             return
         }
+        val speechToText = WhisperSpeechToText(apiKey = { ApiKeyStore(this).whisperApiKey })
+        val commandRecorder = CommandRecorder()
         try {
             val monitor = WakeWordMonitor(AtomAudioBus, detector)
             coroutineScope {
-                launch { monitor.detections.collect { Log.i("CaptureService", "Wake word detected") } }
+                launch {
+                    monitor.detections.collect {
+                        Log.i("CaptureService", "Wake word detected")
+                        val audio = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
+                        val result = speechToText.transcribe(audio, SAMPLE_RATE_HZ)
+                        Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
+                    }
+                }
                 monitor.run()
             }
         } catch (e: CancellationException) {

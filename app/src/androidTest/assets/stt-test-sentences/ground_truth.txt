@@ -1,0 +1,10 @@
+1: What time is it
+2: Set a timer for five minutes
+3: Turn on the living room lights
+4: What is the weather today
+5: Play some music
+6: What is on my calendar today
+7: Remind me to call mom
+8: How far is the moon from earth
+9: Tell me a joke
+10: Stop the timer
