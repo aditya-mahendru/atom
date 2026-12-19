@@ -18,6 +18,9 @@ import com.atom.app.agent.LlmAgent
 import com.atom.app.agent.OpenAiChatModel
 import com.atom.app.agent.OpenAiLlmAgent
 import com.atom.app.agent.logSafeSummary as agentLogSafeSummary
+import com.atom.app.calendar.AndroidCalendarReader
+import com.atom.app.calendar.EventsTodayTool
+import com.atom.app.calendar.NextEventTool
 import com.atom.app.secrets.ApiKeyStore
 import com.atom.app.speech.CommandRecorder
 import com.atom.app.speech.TranscriptionResult
@@ -106,6 +109,7 @@ class CaptureService : Service() {
         // Defensive: guarantees every persisted reminder still has an OS-level alarm actually
         // scheduled, even if the process died at some unlucky point between the two.
         reminders.rescheduleAll()
+        val calendarReader = AndroidCalendarReader(this)
         val agent: LlmAgent = OpenAiLlmAgent(
             OpenAiChatModel(apiKey = apiKey),
             tools = listOf(
@@ -117,6 +121,8 @@ class CaptureService : Service() {
                 StopRingingTool(stopRinging = {
                     startService(Intent(this, RingingService::class.java).setAction(RingingService.ACTION_STOP))
                 }),
+                EventsTodayTool(calendarReader),
+                NextEventTool(calendarReader),
             ),
         )
         val androidTts = AndroidTextToSpeech(this)

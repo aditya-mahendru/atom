@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- For the brief bridging wake lock in ReminderAlarmReceiver. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Read-only: story 9 reads calendar events, never creates/modifies them. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <application
         android:allowBackup="false"
