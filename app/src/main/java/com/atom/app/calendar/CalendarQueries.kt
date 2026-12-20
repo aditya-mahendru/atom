@@ -12,7 +12,7 @@ import java.time.ZoneOffset
  * gives the instant the event genuinely starts *for someone in that zone*, which is what ordering
  * and "has this started yet" comparisons against a real `Instant` actually need.
  */
-private fun effectiveStartAt(event: CalendarEvent, zone: ZoneId): Instant =
+fun effectiveStartAt(event: CalendarEvent, zone: ZoneId): Instant =
     if (event.isAllDay) {
         event.startAt.atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant()
     } else {
@@ -46,17 +46,22 @@ fun eventsOn(events: List<CalendarEvent>, date: LocalDate, zone: ZoneId): List<C
 }
 
 /**
- * The event from [events] with the earliest real start at or after [from] - already-started
- * events don't count as "next". [zone] matters here for exactly the reason it matters in
- * [eventsOn]: comparing an all-day event's raw UTC-floating `startAt` directly against [from] (or
- * against another event's real `startAt`) is wrong in either direction - it can mark an all-day
- * event for *tomorrow* (local) as already past, rank it ahead of a *today* event that's actually
- * sooner, or call an all-day event that's already under way (local) as still upcoming - all three
- * confirmed live against concrete zones in review, not hypothetical.
+ * Up to [limit] events from [events] with the earliest real start at or after [from] - already-
+ * started events don't count as upcoming. [zone] matters here for exactly the reason it matters
+ * in [eventsOn]: comparing an all-day event's raw UTC-floating `startAt` directly against [from]
+ * (or against another event's real `startAt`) is wrong in either direction - it can mark an
+ * all-day event for *tomorrow* (local) as already past, rank it ahead of a *today* event that's
+ * actually sooner, or call an all-day event that's already under way (local) as still upcoming -
+ * all three confirmed live against concrete zones in review, not hypothetical.
  */
-fun nextEvent(events: List<CalendarEvent>, from: Instant, zone: ZoneId): CalendarEvent? =
+fun upcomingEvents(events: List<CalendarEvent>, from: Instant, zone: ZoneId, limit: Int): List<CalendarEvent> =
     events
         .map { it to effectiveStartAt(it, zone) }
         .filter { (_, startAt) -> startAt >= from }
-        .minByOrNull { (_, startAt) -> startAt }
-        ?.first
+        .sortedBy { (_, startAt) -> startAt }
+        .take(limit)
+        .map { (event, _) -> event }
+
+/** The single soonest upcoming event, or null if there isn't one - see [upcomingEvents]. */
+fun nextEvent(events: List<CalendarEvent>, from: Instant, zone: ZoneId): CalendarEvent? =
+    upcomingEvents(events, from, zone, limit = 1).firstOrNull()
