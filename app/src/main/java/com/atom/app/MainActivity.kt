@@ -10,22 +10,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.atom.app.audio.CaptureService
+import com.atom.app.calendar.AndroidCalendarReader
+import com.atom.app.display.ClockScreen
 
 class MainActivity : ComponentActivity() {
-    private var isListening by mutableStateOf(false)
-
     private val requestPermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
@@ -38,11 +29,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    StatusScreen(statusText(isListening))
-                }
-            }
+            ClockScreen(calendarReader = AndroidCalendarReader(this))
         }
         requestPermissionsAndStart()
     }
@@ -65,7 +52,6 @@ class MainActivity : ComponentActivity() {
 
     private fun startCaptureService() {
         ContextCompat.startForegroundService(this, Intent(this, CaptureService::class.java))
-        isListening = true
     }
 
     /**
@@ -83,12 +69,3 @@ class MainActivity : ComponentActivity() {
         )
     }
 }
-
-@Composable
-fun StatusScreen(text: String) {
-    Text(text = text)
-}
-
-/** Pure so it can be unit-tested without a device or emulator. */
-fun statusText(isListening: Boolean): String =
-    if (isListening) "Atom is listening" else "Atom is idle"

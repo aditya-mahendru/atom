@@ -178,3 +178,43 @@ class NextEventTest {
         assertNull(nextEvent(emptyList(), now, UTC))
     }
 }
+
+class UpcomingEventsTest {
+    @Test
+    fun `returns up to limit events, soonest first`() {
+        val now = Instant.parse("2026-12-25T00:00:00Z")
+        val first = CalendarEvent("First", now.plusSeconds(60), now.plusSeconds(120), false)
+        val second = CalendarEvent("Second", now.plusSeconds(3600), now.plusSeconds(7200), false)
+        val third = CalendarEvent("Third", now.plusSeconds(7200), now.plusSeconds(10800), false)
+
+        val result = upcomingEvents(listOf(third, first, second), now, UTC, limit = 2)
+
+        assertEquals(listOf(first, second), result)
+    }
+
+    @Test
+    fun `fewer events than limit just returns what there is`() {
+        val now = Instant.parse("2026-12-25T00:00:00Z")
+        val only = CalendarEvent("Only", now.plusSeconds(60), now.plusSeconds(120), false)
+
+        assertEquals(listOf(only), upcomingEvents(listOf(only), now, UTC, limit = 3))
+    }
+
+    @Test
+    fun `no upcoming events is an empty list, not an error`() {
+        val now = Instant.parse("2026-12-25T00:00:00Z")
+        val past = CalendarEvent("Past", now.minusSeconds(3600), now.minusSeconds(1800), false)
+
+        assertTrue(upcomingEvents(listOf(past), now, UTC, limit = 3).isEmpty())
+        assertTrue(upcomingEvents(emptyList(), now, UTC, limit = 3).isEmpty())
+    }
+
+    @Test
+    fun `excludes already-started events, same as nextEvent`() {
+        val now = Instant.parse("2026-12-25T00:00:00Z")
+        val past = CalendarEvent("Past", now.minusSeconds(3600), now.minusSeconds(1800), false)
+        val future = CalendarEvent("Future", now.plusSeconds(60), now.plusSeconds(120), false)
+
+        assertEquals(listOf(future), upcomingEvents(listOf(past, future), now, UTC, limit = 3))
+    }
+}
