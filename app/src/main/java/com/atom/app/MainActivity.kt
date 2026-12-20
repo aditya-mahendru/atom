@@ -18,6 +18,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.atom.app.audio.CaptureService
 import com.atom.app.calendar.AndroidCalendarReader
 import com.atom.app.display.ClockScreen
+import com.atom.app.spotify.SpotifyConnectService
 
 class MainActivity : ComponentActivity() {
     private val requestPermissions = registerForActivityResult(
@@ -40,6 +41,9 @@ class MainActivity : ComponentActivity() {
             ClockScreen(calendarReader = AndroidCalendarReader(this))
         }
         requestPermissionsAndStart()
+        // No runtime permission needed (CHANGE_WIFI_MULTICAST_STATE/ACCESS_WIFI_STATE are both
+        // install-time "normal" permissions), so this can start unconditionally.
+        ContextCompat.startForegroundService(this, Intent(this, SpotifyConnectService::class.java))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

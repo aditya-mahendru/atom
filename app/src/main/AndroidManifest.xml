@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- For SpotifyConnectService's WifiManager.MulticastLock - mDNS discovery (with-libmdns)
+         depends on multicast packets, which Android's WiFi stack drops by default otherwise. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Despite AlarmManager.setAlarmClock() being the API meant for alarm-clock apps, lint (and
          Android 12+ at runtime) still requires this declared explicitly. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -42,6 +46,11 @@
 
         <service
             android:name=".timers.RingingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".spotify.SpotifyConnectService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 

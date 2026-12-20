@@ -17,8 +17,10 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=1024]
         # The wake word ONNX models (story 3) are legitimate binary assets just over 1MB each,
-        # not accidental large-file commits.
-        exclude: ^app/src/(main/assets|test/resources)/wakeword/.*\.(onnx|wav)$
+        # not accidental large-file commits. Same for the compiled librespot JNI bridge (story 22,
+        # rust/README.md) - CI has no Rust/NDK toolchain, so this .so is built locally and
+        # committed rather than rebuilt per-pipeline.
+        exclude: ^app/src/(main/assets|test/resources)/wakeword/.*\.(onnx|wav)$|^app/src/main/jniLibs/arm64-v8a/liblibrespot_bridge\.so$
       - id: detect-private-key
 
   # Secrets: blocks the commit before a key ever reaches GitLab

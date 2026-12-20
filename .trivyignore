@@ -1,0 +1,19 @@
+# GHSA-82j2-j2ch-gfr8 (rustls-webpki DoS via panic on malformed CRL BIT STRING), found in
+# rust/librespot-bridge/Cargo.lock as rustls-webpki 0.102.8.
+#
+# Pulled in transitively by librespot-core's hyper-proxy2 = "0.1" dependency (HTTP/SOCKS proxy
+# support for its networking) -> tokio-rustls 0.25 / hyper-rustls 0.26 -> rustls 0.22.4 ->
+# rustls-webpki 0.102.8. No fix is available from either side: hyper-proxy2 has had exactly one
+# release (0.1.0, Jan 2024) and no newer one exists to pick up a patched rustls stack; rustls
+# 0.22.4 is the last release in its own 0.22.x line (Apr 2024) - the fix landed only in
+# rustls-webpki 0.103.13+, consumed by rustls's newer 0.23.x+ line, which hyper-proxy2 doesn't
+# pull. Checked directly, Dec 2026 - see CLAUDE.md's story 22 notes.
+#
+# The vulnerable code path itself (CRL-based revocation checking) is also never exercised here:
+# this project never configures an HTTP/SOCKS proxy (SessionConfig.proxy is always None) or
+# enables CRL-based certificate revocation checking, so the parsing code this CVE is in is
+# compiled in but never run with real network input.
+#
+# Revisit if hyper-proxy2 or rustls publishes a fix, or if librespot-core drops the hyper-proxy2
+# dependency in a future release (follow-up story #21).
+GHSA-82j2-j2ch-gfr8
