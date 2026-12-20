@@ -1,0 +1,36 @@
+[package]
+name = "librespot-bridge"
+version = "0.1.0"
+edition = "2021"
+
+# cdylib: this is the embedding layer - a handful of JNI entry points over librespot, loaded by
+# Kotlin via System.loadLibrary. librespot itself ships as a plain rlib with no JNI surface at all
+# (see CLAUDE.md's story 10/22 notes), so that surface has to live here.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# rustls-tls-webpki-roots instead of the default native-tls: native-tls depends on a system TLS
+# stack (OpenSSL on Linux) that isn't available the same way cross-compiling for Android; rustls
+# is pure-Rust, no such dependency (same reasoning as story 10's spike).
+librespot = { version = "0.8", default-features = false, features = [
+    "rodio-backend",
+    "with-libmdns",
+    "rustls-tls-webpki-roots",
+] }
+jni = "0.21"
+futures-util = "0.3"
+# Needed so cpal's Android audio backend (pulled in transitively via rodio-backend) can actually
+# open an output stream - it needs the JavaVM/Context this way; nothing in librespot or rodio does
+# this for you, since a bare rlib has no Android entry point to call it from in the first place.
+ndk-context = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+log = "0.4"
+android_logger = "0.14"
+
+# See rust/vendor/README.md: librespot-core's published build.rs can't currently compile against
+# any crates.io version (0.6.0 through 0.8.0, and git main all hit the same broken vergen-gitcl
+# dependency chain) - this points at a local copy with the unrelated git-info-stamping step
+# stripped out instead of forking the whole librespot repo.
+[patch.crates-io]
+librespot-core = { path = "../vendor/librespot-core-0.8.0" }

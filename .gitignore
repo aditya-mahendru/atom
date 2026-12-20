@@ -14,3 +14,5 @@ captures/
 .claude/settings.local.json
 token-usage.csv
 .DS_Store
+# Rust build output (rust/librespot-bridge, rust/vendor/*) - Cargo.lock is still committed.
+target/
