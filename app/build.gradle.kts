@@ -93,6 +93,18 @@ tasks.register<JacocoReport>("jacocoDebugReport") {
     executionData.setFrom(layout.buildDirectory.file("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"))
 }
 
+tasks.withType<Test> {
+    // The CI runner's whole Docker VM has ~7.7GB shared across GitLab CE, SonarQube and this
+    // build container at once, and without an explicit cap a forked test JVM's heap follows
+    // normal JVM ergonomics (a fraction of whatever memory it detects as available) rather than
+    // anything actually free on this VM once GitLab and SonarQube's own footprints are
+    // accounted for. That's a plausible contributor to the Gradle daemon OOM-crashing mid-build
+    // seen on pipelines #202/#205/#209. Deliberately not touching maxParallelForks: Gradle's own
+    // default there is already 1, and raising it would only add a second concurrent JVM - working
+    // against the point of this change on a memory-constrained box.
+    maxHeapSize = "512m"
+}
+
 configurations {
     // Unit tests run on the host JVM, not a device, so they need the desktop onnxruntime
     // build instead of onnxruntime-android - without this exclude, both end up on the test
