@@ -56,6 +56,12 @@ class WhisperSpeechToText(
                 val body = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
                     .addFormDataPart("model", "whisper-1")
+                    // Without this, Whisper auto-detects the spoken language from the clip alone -
+                    // a short command plus a little background noise is often enough for it to
+                    // misdetect, and everything downstream (the LLM reply, then the TTS voicing
+                    // it) follows whatever language it guessed. Pinned to English since that's
+                    // the only language this agent is meant to be used in.
+                    .addFormDataPart("language", "en")
                     .addFormDataPart("file", "audio.wav", wav.toRequestBody("audio/wav".toMediaType()))
                     .build()
                 val request = Request.Builder()
