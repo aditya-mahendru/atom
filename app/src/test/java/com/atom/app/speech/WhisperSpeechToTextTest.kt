@@ -52,6 +52,17 @@ class WhisperSpeechToTextTest {
     }
 
     @Test
+    fun `the transcription request pins the language to English`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"text": "turn on the lights"}"""))
+        val stt = sttAgainst(server)
+
+        stt.transcribe(loudAudio(), SAMPLE_RATE_HZ)
+
+        val request = server.takeRequest()
+        assertTrue(request.body.readUtf8().contains("name=\"language\"\r\n\r\nen"))
+    }
+
+    @Test
     fun `an HTTP error response surfaces the API's error message`() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(401).setBody("""{"error": {"message": "Incorrect API key provided"}}"""),
