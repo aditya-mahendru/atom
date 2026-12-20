@@ -14,13 +14,13 @@ class NightDimmingTest {
 
     @Test
     fun `dimmed late at night`() {
-        assertEquals(0.35f, displayAlphaAt(LocalTime.of(22, 0)))
-        assertEquals(0.35f, displayAlphaAt(LocalTime.of(23, 30)))
+        assertEquals(0.6f, displayAlphaAt(LocalTime.of(22, 0)))
+        assertEquals(0.6f, displayAlphaAt(LocalTime.of(23, 30)))
     }
 
     @Test
     fun `dimmed past midnight, before morning - the window spans midnight`() {
-        assertEquals(0.35f, displayAlphaAt(LocalTime.of(0, 0)))
-        assertEquals(0.35f, displayAlphaAt(LocalTime.of(5, 59)))
+        assertEquals(0.6f, displayAlphaAt(LocalTime.of(0, 0)))
+        assertEquals(0.6f, displayAlphaAt(LocalTime.of(5, 59)))
     }
 }

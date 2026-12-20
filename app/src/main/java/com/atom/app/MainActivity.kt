@@ -6,12 +6,15 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.atom.app.audio.CaptureService
 import com.atom.app.calendar.AndroidCalendarReader
 import com.atom.app.display.ClockScreen
@@ -28,10 +31,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // This is meant to run as an always-visible ambient display, not a phone screen someone is
+        // actively holding - it shouldn't time out and lock, and the status/notification bar
+        // shouldn't sit on top of the clock.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
         setContent {
             ClockScreen(calendarReader = AndroidCalendarReader(this))
         }
         requestPermissionsAndStart()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // System bars can reappear after a swipe-in or a permission dialog; put them away again
+        // whenever this activity regains focus, rather than only once at launch.
+        if (hasFocus) hideSystemBars()
+    }
+
+    private fun hideSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     private fun requestPermissionsAndStart() {

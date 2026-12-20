@@ -4,7 +4,7 @@ import java.time.LocalTime
 
 private val NIGHT_START: LocalTime = LocalTime.of(22, 0)
 private val NIGHT_END: LocalTime = LocalTime.of(6, 0)
-private const val NIGHT_ALPHA = 0.35f
+private const val NIGHT_ALPHA = 0.6f
 private const val DAY_ALPHA = 1f
 
 /**
