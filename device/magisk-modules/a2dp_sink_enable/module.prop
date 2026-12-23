@@ -1,0 +1,6 @@
+id=a2dp_sink_enable
+name=A2DP Sink Enable
+version=v1
+versionCode=1
+author=atom-project
+description=Sets bluetooth.profile.a2dp.sink.enabled=true at boot so the Pixel can act as a Bluetooth speaker (A2DP sink). Reversible: disable/remove this module in Magisk to restore stock behavior.
