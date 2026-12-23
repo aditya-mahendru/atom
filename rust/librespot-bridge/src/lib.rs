@@ -2,6 +2,7 @@
 //! librespot itself ships as a plain library with no Android/JNI entry point - this crate is
 //! exactly that entry point, nothing more: start/stop, called from Kotlin's `LibrespotBridge`.
 
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
@@ -236,6 +237,13 @@ fn start_session(
 async fn connect_session(
     device_name: String,
 ) -> Result<(Spirc, impl std::future::Future<Output = ()>), BoxError> {
+    // SessionConfig::default() picks a client_id based on the compile-target OS (Android's, here).
+    // Tried forcing this to librespot's original desktop-style client_id to test whether it was
+    // behind a separate audio_key failure (every per-track key request was denied identically
+    // regardless of which track - see the CLAUDE.md note on this) - that made things strictly
+    // worse: login itself got denied ("BAD_REQUEST") at a later stage even though raw AP
+    // authentication succeeded, where the Android client_id at least gets a connected session
+    // (playback just can't decrypt yet). Reverted; the audio_key issue needs a different fix.
     let session_config = SessionConfig::default();
     let connect_config = ConnectConfig {
         name: device_name,
@@ -264,13 +272,34 @@ async fn discover_credentials(
     session_config: &SessionConfig,
     connect_config: &ConnectConfig,
 ) -> Result<Credentials, BoxError> {
-    let mut discovery = DiscoveryBuilder::new(
+    let mut builder = DiscoveryBuilder::new(
         session_config.device_id.clone(),
         session_config.client_id.clone(),
     )
     .name(connect_config.name.clone())
-    .device_type(connect_config.device_type)
-    .launch()?;
+    .device_type(connect_config.device_type);
+
+    // Without this, libmdns falls back to the OS-reported hostname for the record it advertises -
+    // on Android that's literally "localhost" (there's no real per-device hostname the way a
+    // desktop OS has one). Any client that only browses for the record (like `dns-sd -B`) sees it
+    // fine either way, but one that actually needs to *connect* to it (Spotify's own app, for the
+    // zeroconf HTTP handshake that hands over credentials) gets redirected to its own loopback
+    // instead of this device - "localhost" is a reserved name most resolvers special-case to
+    // 127.0.0.1 without even consulting mDNS. Advertising the real LAN IP directly avoids relying
+    // on hostname resolution at all. Found live: the record was fully correct and visible via
+    // `dns-sd -L` (host "localhost.local.", right IP otherwise unreachable through it), yet never
+    // showed up as a usable device in Spotify's own app.
+    match local_ip() {
+        Ok(ip) => {
+            log::info!("discover_credentials: advertising zeroconf_ip {ip}");
+            builder = builder.zeroconf_ip(vec![ip]);
+        }
+        Err(e) => {
+            log::warn!("discover_credentials: couldn't determine a local IP ({e}), falling back to OS hostname resolution");
+        }
+    }
+
+    let mut discovery = builder.launch()?;
     log::info!(
         "discover_credentials: advertising \"{}\", waiting to be selected from Spotify's device list",
         connect_config.name
@@ -278,4 +307,13 @@ async fn discover_credentials(
     let credentials = discovery.next().await.ok_or("discovery stream ended")?;
     log::info!("discover_credentials: received credentials, connecting");
     Ok(credentials)
+}
+
+/// The device's own LAN IP, found the usual cross-platform way: ask the OS which local address it
+/// would use to route toward some public address, without actually sending anything (UDP has no
+/// handshake, so `connect` here only resolves a route - no packet leaves the device).
+fn local_ip() -> Result<IpAddr, BoxError> {
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    socket.connect(SocketAddr::from(([8, 8, 8, 8], 80)))?;
+    Ok(socket.local_addr()?.ip())
 }

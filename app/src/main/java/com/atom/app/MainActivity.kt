@@ -18,7 +18,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.atom.app.audio.CaptureService
 import com.atom.app.calendar.AndroidCalendarReader
 import com.atom.app.display.ClockScreen
-import com.atom.app.spotify.SpotifyConnectService
 
 class MainActivity : ComponentActivity() {
     private val requestPermissions = registerForActivityResult(
@@ -41,9 +40,12 @@ class MainActivity : ComponentActivity() {
             ClockScreen(calendarReader = AndroidCalendarReader(this))
         }
         requestPermissionsAndStart()
-        // No runtime permission needed (CHANGE_WIFI_MULTICAST_STATE/ACCESS_WIFI_STATE are both
-        // install-time "normal" permissions), so this can start unconditionally.
-        ContextCompat.startForegroundService(this, Intent(this, SpotifyConnectService::class.java))
+        // SpotifyConnectService (story 22) is NOT started here - Spotify blocks any newly-
+        // enrolled third-party "eSDK v1" device (this one included) from fetching audio
+        // decryption keys at all, a deliberate server-side policy with no client-side fix (see
+        // CLAUDE.md's story 22 notes). The service itself is left in place, working and tested up
+        // to that point, in case Spotify ever lifts this - just not auto-started while it can't
+        // actually play anything.
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

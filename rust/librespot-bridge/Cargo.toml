@@ -28,9 +28,15 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 log = "0.4"
 android_logger = "0.14"
 
-# See rust/vendor/README.md: librespot-core's published build.rs can't currently compile against
-# any crates.io version (0.6.0 through 0.8.0, and git main all hit the same broken vergen-gitcl
-# dependency chain) - this points at a local copy with the unrelated git-info-stamping step
-# stripped out instead of forking the whole librespot repo.
+# See rust/vendor/README.md:
+# - librespot-core's published build.rs can't currently compile against any crates.io version
+#   (0.6.0 through 0.8.0, and git main all hit the same broken vergen-gitcl dependency chain) -
+#   this points at a local copy with the unrelated git-info-stamping step stripped out instead of
+#   forking the whole librespot repo.
+# - librespot-discovery's with-libmdns backend advertises the OS-reported hostname, which on
+#   Android is the reserved name "localhost" - any client that needs to actually connect to the
+#   advertised record (not just browse for it) gets redirected to its own loopback instead. Patched
+#   to derive a real hostname from the device's own display name instead.
 [patch.crates-io]
 librespot-core = { path = "../vendor/librespot-core-0.8.0" }
+librespot-discovery = { path = "../vendor/librespot-discovery-0.8.0" }
