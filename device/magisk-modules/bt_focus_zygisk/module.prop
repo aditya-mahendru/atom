@@ -1,0 +1,6 @@
+id=bt_focus_zygisk
+name=Bluetooth A2DP Sink Audio Focus Bridge
+version=v1
+versionCode=1
+author=atom-project
+description=Injects into com.google.android.bluetooth via Zygisk and calls AdapterService.deprecatedGetAdapterService().getA2dpSinkService().get().requestAudioFocus(null, true) so the A2DP sink audio path actually gets Android audio focus and plays. Root cause: on stock phone builds, nothing requests focus automatically for a remote-initiated stream start. Reversible: disable/remove this module in Magisk to restore stock behavior.

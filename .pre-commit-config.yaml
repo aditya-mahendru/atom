@@ -19,8 +19,11 @@ repos:
         # The wake word ONNX models (story 3) are legitimate binary assets just over 1MB each,
         # not accidental large-file commits. Same for the compiled librespot JNI bridge (story 22,
         # rust/README.md) - CI has no Rust/NDK toolchain, so this .so is built locally and
-        # committed rather than rebuilt per-pipeline.
-        exclude: ^app/src/(main/assets|test/resources)/wakeword/.*\.(onnx|wav)$|^app/src/main/jniLibs/arm64-v8a/liblibrespot_bridge\.so$
+        # committed rather than rebuilt per-pipeline. Same reasoning for the bt_focus_zygisk
+        # Magisk module's .so (story 14, device/README.md) - it's statically linked against
+        # libc++, which is what Zygisk's restricted loader namespace requires, making it larger
+        # than a typical small native lib.
+        exclude: ^app/src/(main/assets|test/resources)/wakeword/.*\.(onnx|wav)$|^app/src/main/jniLibs/arm64-v8a/liblibrespot_bridge\.so$|^device/magisk-modules/bt_focus_zygisk/zygisk/arm64-v8a\.so$
       - id: detect-private-key
 
   # Secrets: blocks the commit before a key ever reaches GitLab
