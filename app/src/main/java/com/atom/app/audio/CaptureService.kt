@@ -91,6 +91,12 @@ class CaptureService : Service() {
         controller = CaptureController(MicAudioSource(), AtomAudioBus, scope) { error ->
             Log.e("CaptureService", "Audio capture failed", error)
         }
+        // AtomTalkState is a process-wide singleton (TalkState.kt) that can outlive a service
+        // instance - a process kill skips onDestroy's own reset, so without this, a fresh
+        // instance's UI (the orb, the mic icon) could still show whatever talk state the last one
+        // left behind, even though this brand new controller hasn't done anything yet.
+        AtomTalkState.setTalk(TalkState.OFF)
+        AtomTalkState.setMuted(controller.isMuted)
         createNotificationChannel()
         runningInstance = this
         // Off the main thread: building the ONNX sessions is too slow to risk blocking onCreate().
