@@ -60,8 +60,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+// The "heard you" cue plays on the same speaker the mic is about to listen through - starting to
+// record immediately risks the speaker's own output bleeding into the mic and reading as the
+// user's own speech (recorded.hasSpoken flipping true on the cue itself, not on anything the user
+// said). This waits for the cue to finish playing - and its acoustic tail to settle - first.
+private const val CUE_SETTLE_MS = 200L
 
 /**
  * Keeps listening with the screen off, like a speaker. Started explicitly from the UI (not on
@@ -152,14 +159,17 @@ class CaptureService : Service() {
             fallback = androidTts,
         )
         val commandRecorder = CommandRecorder()
+        val audioCue: AudioCue = ToneGeneratorAudioCue()
         try {
             val monitor = WakeWordMonitor(AtomAudioBus, detector)
             coroutineScope {
                 launch {
                     monitor.detections.collect {
                         Log.i("CaptureService", "Wake word detected")
+                        audioCue.heard()
                         AtomTalkState.setTalk(TalkState.LISTENING)
                         try {
+                            delay(CUE_SETTLE_MS)
                             val recorded = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
                             AtomTalkState.setTalk(TalkState.THINKING)
                             val result = speechToText.transcribe(recorded.samples, SAMPLE_RATE_HZ)
@@ -179,6 +189,7 @@ class CaptureService : Service() {
                                         AtomTalkState.setTalk(TalkState.SPEAKING)
                                         try {
                                             tts.speakSentences(reply.text)
+                                            audioCue.done()
                                         } finally {
                                             monitor.suppressed = false
                                         }
@@ -204,6 +215,7 @@ class CaptureService : Service() {
             // caught Kotlin exception.
             detector.close()
             androidTts.shutdown()
+            audioCue.release()
         }
     }
 
