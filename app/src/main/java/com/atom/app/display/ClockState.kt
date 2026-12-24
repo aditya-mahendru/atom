@@ -45,3 +45,11 @@ fun clockStateAt(now: Instant, zone: ZoneId, candidates: List<CalendarEvent>): C
         events = events,
     )
 }
+
+/**
+ * The corner readout's dim subtitle while Atom is talking - matches
+ * design/atom-display-prototype.html's tick(): the next event's name and time, or nothing if
+ * there isn't one.
+ */
+fun miniClockSubtitle(nextEvent: DisplayEvent?): String? =
+    nextEvent?.let { "${it.name} at ${it.time}" }
