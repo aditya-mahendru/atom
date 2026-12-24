@@ -120,4 +120,16 @@ class ClockStateTest {
         assertEquals("Event 1", state.events[0].name)
         assertEquals("Event 3", state.events[2].name)
     }
+
+    @Test
+    fun `mini-clock subtitle names the next event and when it is`() {
+        val event = DisplayEvent(time = "09:15", name = "Standup", countdown = "in 15 min")
+
+        assertEquals("Standup at 09:15", miniClockSubtitle(event))
+    }
+
+    @Test
+    fun `mini-clock subtitle is absent when there is no next event`() {
+        assertNull(miniClockSubtitle(null))
+    }
 }

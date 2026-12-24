@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,21 +154,42 @@ private fun ClockSceneContent(
                 }
             }
         }
-        MiniClock(state.time, Modifier.align(Alignment.TopStart).graphicsLayer(alpha = miniAlpha))
+        MiniClock(state.time, state.events.firstOrNull(), Modifier.align(Alignment.TopStart).graphicsLayer(alpha = miniAlpha))
     }
 }
 
+// Matches design/atom-display-prototype.html's own font-variant-numeric:tabular-nums, applied
+// everywhere a clock-like time string is shown, so digits don't jitter as they change.
+private val TabularNums = TextStyle(fontFeatureSettings = "tnum")
+
 @Composable
-private fun MiniClock(time: String, modifier: Modifier = Modifier) {
+private fun MiniClock(time: String, nextEvent: DisplayEvent?, modifier: Modifier = Modifier) {
+    // Mirrors the prototype's tick(): #mini shows the time plus the next event as "name at time".
     Row(modifier.padding(start = 24.dp, top = 18.dp), verticalAlignment = Alignment.Bottom) {
-        Text(time, color = InkColor, fontSize = 20.sp)
+        Text(time, color = InkColor, fontSize = 20.sp, style = TabularNums)
+        miniClockSubtitle(nextEvent)?.let {
+            Text(
+                it,
+                color = DimColor,
+                fontSize = 15.sp,
+                style = TabularNums,
+                modifier = Modifier.padding(start = 10.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun TimeAndDate(state: ClockState) {
     Column {
-        Text(state.time, color = InkColor, fontSize = 96.sp, fontWeight = FontWeight.Light)
+        Text(
+            state.time,
+            color = InkColor,
+            fontSize = 96.sp,
+            fontWeight = FontWeight.Light,
+            // Matches the prototype's #time{letter-spacing:-.045em}.
+            style = TabularNums.copy(letterSpacing = 96.sp * -0.045f),
+        )
         Text(state.date, color = DimColor, fontSize = 22.sp)
     }
 }
@@ -185,7 +207,7 @@ private fun EventsList(events: List<DisplayEvent>) {
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
                 val color = if (index == 0) InkColor else DimColor
-                Text(event.time, color = color, fontSize = 20.sp, modifier = Modifier.padding(end = 12.dp))
+                Text(event.time, color = color, fontSize = 20.sp, style = TabularNums, modifier = Modifier.padding(end = 12.dp))
                 Column {
                     Text(event.name, color = color, fontSize = 20.sp)
                     event.countdown?.let { Text(it, color = OrangeColor, fontSize = 15.sp) }
