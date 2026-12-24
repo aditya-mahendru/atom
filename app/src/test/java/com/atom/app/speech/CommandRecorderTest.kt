@@ -3,6 +3,8 @@ package com.atom.app.speech
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val FRAME_SIZE = 1_600 // 100ms @ 16kHz
@@ -18,9 +20,10 @@ class CommandRecorderTest {
         // after the silence, never consuming that trailing speech frame.
         val fed = listOf(loudFrame(), loudFrame(), quietFrame(), quietFrame(), quietFrame(), loudFrame())
 
-        val audio = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
+        val recorded = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
 
-        assertEquals(5 * FRAME_SIZE, audio.size)
+        assertEquals(5 * FRAME_SIZE, recorded.samples.size)
+        assertTrue(recorded.hasSpoken)
     }
 
     @Test
@@ -28,18 +31,60 @@ class CommandRecorderTest {
         val recorder = CommandRecorder(silenceRmsThreshold = 300.0, silenceDurationMs = 10_000, maxDurationMs = 500)
         val fed = List(20) { loudFrame() }
 
-        val audio = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
+        val recorded = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
 
-        assertEquals(5 * FRAME_SIZE, audio.size) // 500ms / 100ms-per-frame
+        assertEquals(5 * FRAME_SIZE, recorded.samples.size) // 500ms / 100ms-per-frame
+        assertTrue(recorded.hasSpoken)
     }
 
     @Test
     fun `immediate silence (wake word then nothing) captures only that silence`() = runTest {
-        val recorder = CommandRecorder(silenceRmsThreshold = 300.0, silenceDurationMs = 300, maxDurationMs = 10_000)
+        val recorder = CommandRecorder(
+            silenceRmsThreshold = 300.0,
+            silenceDurationMs = 300,
+            leadingSilenceTimeoutMs = 300,
+            maxDurationMs = 10_000,
+        )
         val fed = List(10) { quietFrame() }
 
-        val audio = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
+        val recorded = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
 
-        assertEquals(3 * FRAME_SIZE, audio.size)
+        assertEquals(3 * FRAME_SIZE, recorded.samples.size)
+        assertFalse(recorded.hasSpoken)
+    }
+
+    @Test
+    fun `a natural pause before the user starts speaking isn't mistaken for them being done`() = runTest {
+        val recorder = CommandRecorder(
+            silenceRmsThreshold = 300.0,
+            silenceDurationMs = 300,
+            leadingSilenceTimeoutMs = 1_000,
+            maxDurationMs = 10_000,
+        )
+        // 500ms of silence right after the wake word (normal - well under leadingSilenceTimeoutMs,
+        // but already past the much shorter silenceDurationMs that would apply once they've
+        // actually started talking) must not end the recording before they say anything.
+        val fed = List(5) { quietFrame() } + listOf(loudFrame(), loudFrame()) + List(3) { quietFrame() }
+
+        val recorded = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
+
+        assertEquals(10 * FRAME_SIZE, recorded.samples.size) // every frame: trailing silence stops 300ms after speech, i.e. right at the end
+        assertTrue(recorded.hasSpoken)
+    }
+
+    @Test
+    fun `leading silence past its own timeout still gives up, even if speech never starts`() = runTest {
+        val recorder = CommandRecorder(
+            silenceRmsThreshold = 300.0,
+            silenceDurationMs = 10_000,
+            leadingSilenceTimeoutMs = 300,
+            maxDurationMs = 10_000,
+        )
+        val fed = List(10) { quietFrame() }
+
+        val recorded = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
+
+        assertEquals(3 * FRAME_SIZE, recorded.samples.size) // a false-positive wake word doesn't pin listening for 10s
+        assertFalse(recorded.hasSpoken)
     }
 }
