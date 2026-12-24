@@ -159,7 +159,7 @@ class CaptureService : Service() {
             fallback = androidTts,
         )
         val commandRecorder = CommandRecorder()
-        val audioCue: AudioCue = ToneGeneratorAudioCue()
+        val audioCue: AudioCue = ChimeAudioCue()
         try {
             val monitor = WakeWordMonitor(AtomAudioBus, detector)
             coroutineScope {
