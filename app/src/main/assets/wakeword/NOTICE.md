@@ -4,6 +4,14 @@
   [openWakeWord](https://github.com/dscripka/openWakeWord) v0.5.1 (dscripka), used unmodified.
   `embedding_model.onnx` re-implements Google's `speech_embedding` model
   (https://tfhub.dev/google/speech_embedding/1).
+- `hey_atom.onnx`: custom-trained for this project (story #12,
+  `training/wakeword/train_hey_atom.ipynb`), using the same shared `melspectrogram.onnx`/
+  `embedding_model.onnx` front-end above and openWakeWord's own `train.py` pipeline - including
+  its standard negative-example/false-positive-validation feature sets (AudioSet, ACAV100M) and
+  FMA background audio for augmentation, the same data the stock models were trained against.
+  Training it ourselves doesn't obviously clear the NC restriction below, since those negative/
+  background datasets are the same ones carrying it - treat this model under the same caution
+  until that's actually reviewed, not as a clean replacement.
 
 **License: CC BY-NC-SA 4.0** (non-commercial), separate from openWakeWord's own Apache-2.0
 code license - per the project's README: "All of the included pre-trained models are licensed
