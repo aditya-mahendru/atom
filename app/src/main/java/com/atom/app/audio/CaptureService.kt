@@ -94,7 +94,7 @@ class CaptureService : Service() {
             WakeWordDetector(
                 melspectrogramModel = assets.open("wakeword/melspectrogram.onnx").use { it.readBytes() },
                 embeddingModel = assets.open("wakeword/embedding_model.onnx").use { it.readBytes() },
-                wakeWordModel = assets.open("wakeword/alexa_v0.1.onnx").use { it.readBytes() },
+                wakeWordModel = assets.open("wakeword/hey_atom.onnx").use { it.readBytes() },
                 threshold = WakeWordSettings(this).threshold,
             )
         } catch (e: CancellationException) {
