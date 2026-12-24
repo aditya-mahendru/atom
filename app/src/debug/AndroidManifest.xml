@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into debug builds only (AGP's per-build-type manifest source set) - DebugAtomApplication
+     doesn't exist at all in a release build. See its own doc comment. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name=".DebugAtomApplication" />
+</manifest>
