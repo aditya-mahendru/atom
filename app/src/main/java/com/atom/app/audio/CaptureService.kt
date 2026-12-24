@@ -21,6 +21,14 @@ import com.atom.app.agent.logSafeSummary as agentLogSafeSummary
 import com.atom.app.calendar.AndroidCalendarReader
 import com.atom.app.calendar.EventsTodayTool
 import com.atom.app.calendar.NextEventTool
+import com.atom.app.music.NextTrackTool
+import com.atom.app.music.PauseMusicTool
+import com.atom.app.music.PlayMusicTool
+import com.atom.app.music.PreviousTrackTool
+import com.atom.app.music.SeekMusicTool
+import com.atom.app.music.SpotifyMusicController
+import com.atom.app.music.SpotifySettings
+import com.atom.app.music.SpotifyTokenStore
 import com.atom.app.secrets.ApiKeyStore
 import com.atom.app.speech.CommandRecorder
 import com.atom.app.speech.TranscriptionResult
@@ -110,6 +118,16 @@ class CaptureService : Service() {
         // scheduled, even if the process died at some unlucky point between the two.
         reminders.rescheduleAll()
         val calendarReader = AndroidCalendarReader(this)
+        val musicTools = SpotifySettings(this).clientId?.let { clientId ->
+            val musicController = SpotifyMusicController(SpotifyTokenStore(this), clientId)
+            listOf(
+                PlayMusicTool(musicController),
+                PauseMusicTool(musicController),
+                NextTrackTool(musicController),
+                PreviousTrackTool(musicController),
+                SeekMusicTool(musicController),
+            )
+        }.orEmpty()
         val agent: LlmAgent = OpenAiLlmAgent(
             OpenAiChatModel(apiKey = apiKey),
             tools = listOf(
@@ -123,7 +141,7 @@ class CaptureService : Service() {
                 }),
                 EventsTodayTool(calendarReader),
                 NextEventTool(calendarReader),
-            ),
+            ) + musicTools,
         )
         val androidTts = AndroidTextToSpeech(this)
         val tts: TextToSpeech = FallbackTextToSpeech(
