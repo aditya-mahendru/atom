@@ -27,14 +27,14 @@ import kotlin.math.min
  * continuously regardless of whether anything else on screen changes.
  */
 @Composable
-fun OrbCanvas(inputsProvider: () -> OrbInputs, modifier: Modifier = Modifier) {
+fun OrbCanvas(inputsProvider: () -> OrbInputs, modifier: Modifier = Modifier, isMusicView: Boolean = false) {
     var sizePx by remember { mutableStateOf(IntSize.Zero) }
     val isLandscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     val slotHolder = remember { SlotHolder(SlotRect(0f, 0f, 0f)) }
 
-    LaunchedEffect(sizePx, isLandscape) {
+    LaunchedEffect(sizePx, isLandscape, isMusicView) {
         if (sizePx.width > 0 && sizePx.height > 0) {
-            slotHolder.value = slotRectFor(sizePx.width, sizePx.height, isLandscape)
+            slotHolder.value = slotRectFor(sizePx.width, sizePx.height, isLandscape, isMusicView)
         }
     }
 
@@ -86,13 +86,28 @@ private class SlotHolder(initial: SlotRect) {
  * space into the Y-up pixel space the vertex shader's `uCenter`/`uRes` expect - the same flip the
  * prototype itself does via `innerHeight - rect.top...`. The 0.40 (not 0.50) radius fraction
  * matches the prototype's own `R.width*.40` - the sphere sits inset within its box, not filling it.
+ * [isMusicView] mirrors the prototype's own `body[data-view=music] #slot` override - smaller and
+ * off to one side so the title/artist/controls have room next to it, same layout as the clock's
+ * own time/events split. [OrbState.update] eases x/y/r toward whatever this returns every frame,
+ * so a caller just switching which box it passes in already gets a smooth glide between them for
+ * free - no separate transition needed here.
  */
-internal fun slotRectFor(widthPx: Int, heightPx: Int, isLandscape: Boolean): SlotRect {
+internal fun slotRectFor(widthPx: Int, heightPx: Int, isLandscape: Boolean, isMusicView: Boolean = false): SlotRect {
     val w = widthPx.toFloat()
     val h = heightPx.toFloat()
-    val diameter = if (isLandscape) min(h * 0.54f, w * 0.60f) else w * 0.74f
-    val centerXPx = w * 0.5f
-    val centerYScreenPx = h * (if (isLandscape) 0.44f else 0.42f)
-    val centerYGlPx = h - centerYScreenPx
+    val diameter: Float
+    val centerXFraction: Float
+    val centerYScreenFraction: Float
+    if (isMusicView) {
+        diameter = if (isLandscape) min(h * 0.56f, w * 0.34f) else w * 0.64f
+        centerXFraction = if (isLandscape) 0.25f else 0.5f
+        centerYScreenFraction = if (isLandscape) 0.47f else 0.31f
+    } else {
+        diameter = if (isLandscape) min(h * 0.54f, w * 0.60f) else w * 0.74f
+        centerXFraction = 0.5f
+        centerYScreenFraction = if (isLandscape) 0.44f else 0.42f
+    }
+    val centerXPx = w * centerXFraction
+    val centerYGlPx = h - h * centerYScreenFraction
     return SlotRect(centerXPx, centerYGlPx, diameter * 0.40f)
 }

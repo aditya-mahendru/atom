@@ -45,10 +45,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 // Matches design/atom-display-prototype.html's own `.fade` transition: opacity/visibility ease
-// over .6s, transform over .8s, both on the same cubic-bezier(.2,.8,.2,1) curve.
-private const val FADE_MS = 600
+// over .6s, transform over .8s, both on the same cubic-bezier(.2,.8,.2,1) curve. Internal (not
+// private) so MusicDisplayRoot's own clock<->music cross-fade uses this exact same curve too.
+internal const val FADE_MS = 600
 private const val TRANSFORM_MS = 800
-private val FadeEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+internal val FadeEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
 // Matches design/atom-display-prototype.html's own palette.
 private val BgColor = Color(0xFF0B0706)
@@ -73,6 +74,11 @@ fun ClockScreen(
     clock: Clock = Clock.systemDefaultZone(),
     orbInputs: () -> OrbInputs = { OrbInputs(TalkState.OFF, musicPlaying = false, muted = false, micLevel = 0f) },
     talkState: StateFlow<TalkState> = MutableStateFlow(TalkState.OFF),
+    // False when a caller (MusicDisplayRoot) is already hosting one persistent OrbCanvas shared
+    // with MusicScreen - recreating it per-screen would lose the orb's own continuous animation
+    // state and GL context every time the screen switches, instead of letting it glide smoothly
+    // between the clock and music slot positions the way OrbState.update already supports.
+    renderBackground: Boolean = true,
 ) {
     var now by remember { mutableStateOf(clock.instant()) }
     var fetchedEvents by remember { mutableStateOf<List<CalendarEvent>>(emptyList()) }
@@ -104,7 +110,7 @@ fun ClockScreen(
     val dimAlpha = displayAlphaAt(now.atZone(zone).toLocalTime())
     val talk by talkState.collectAsState()
 
-    ClockSceneContent(state, offset, dimAlpha, orbInputs, talk)
+    ClockSceneContent(state, offset, dimAlpha, orbInputs, talk, renderBackground)
 }
 
 @Composable
@@ -114,6 +120,7 @@ private fun ClockSceneContent(
     dimAlpha: Float,
     orbInputs: () -> OrbInputs,
     talk: TalkState,
+    renderBackground: Boolean,
 ) {
     val isLandscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     // Mirrors design/atom-display-prototype.html: the big clock/events yield to the orb and a
@@ -127,11 +134,13 @@ private fun ClockSceneContent(
     Box(
         Modifier
             .fillMaxSize()
-            .background(BgColor)
+            .let { if (renderBackground) it.background(BgColor) else it }
             .alpha(dimAlpha),
         contentAlignment = Alignment.Center,
     ) {
-        OrbCanvas(inputsProvider = orbInputs, modifier = Modifier.fillMaxSize())
+        if (renderBackground) {
+            OrbCanvas(inputsProvider = orbInputs, modifier = Modifier.fillMaxSize())
+        }
         Box(
             Modifier
                 .offset(x = offset.xDp.dp, y = offset.yDp.dp)
