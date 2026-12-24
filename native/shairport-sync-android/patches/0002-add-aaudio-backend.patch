@@ -1,0 +1,52 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -316,6 +316,14 @@
+   fi
+ fi
+ AM_CONDITIONAL([USE_AO], [test "x$with_ao" = "xyes"])
++
++# Look for AAudio flag (Android's modern, low-latency output API - story #25)
++AC_ARG_WITH([aaudio],[AS_HELP_STRING([--with-aaudio],[choose Android's AAudio API support])])
++if test "x$with_aaudio" = "xyes" ; then
++  AC_DEFINE([CONFIG_AAUDIO], 1, [Include an AAudio-compatible audio backend.])
++  AC_CHECK_LIB([aaudio], [AAudio_createStreamBuilder], , AC_MSG_ERROR(AAudio support requires the Android NDK's aaudio stub library))
++fi
++AM_CONDITIONAL([USE_AAUDIO], [test "x$with_aaudio" = "xyes"])
+
+ # Look for pulseaudio flag
+ AC_ARG_WITH(pulseaudio, [AS_HELP_STRING([--with-pulseaudio],[build the PulseAudio backend into Shairport Sync])])
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -139,6 +139,10 @@
+
+ if USE_AO
+ shairport_sync_SOURCES += audio_ao.c
++endif
++
++if USE_AAUDIO
++shairport_sync_SOURCES += audio_aaudio.c
+ endif
+
+ if USE_PULSEAUDIO
+--- a/audio.c
++++ b/audio.c
+@@ -39,6 +39,9 @@
+ #endif
+ #ifdef CONFIG_AO
+ extern audio_output audio_ao;
++#endif
++#ifdef CONFIG_AAUDIO
++extern audio_output audio_aaudio;
+ #endif
+ #ifdef CONFIG_PIPEWIRE
+ extern audio_output audio_pw;
+@@ -81,6 +84,9 @@
+ #ifdef CONFIG_AO
+     &audio_ao,
+ #endif
++#ifdef CONFIG_AAUDIO
++    &audio_aaudio,
++#endif
+ #ifdef CONFIG_PIPE
+     &audio_pipe,
+ #endif
