@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.WindowInsetsCompat
@@ -19,7 +20,10 @@ import com.atom.app.audio.AtomMicLevel
 import com.atom.app.audio.AtomTalkState
 import com.atom.app.audio.CaptureService
 import com.atom.app.calendar.AndroidCalendarReader
-import com.atom.app.display.ClockScreen
+import com.atom.app.music.MusicDisplayRoot
+import com.atom.app.music.SpotifyMusicController
+import com.atom.app.music.SpotifySettings
+import com.atom.app.music.SpotifyTokenStore
 import com.atom.app.orb.MusicActivityPoller
 import com.atom.app.orb.OrbInputs
 
@@ -48,8 +52,15 @@ class MainActivity : ComponentActivity() {
         musicActivityPoller = MusicActivityPoller(this)
         musicActivityPoller.start()
         setContent {
-            ClockScreen(
+            // remembered, not built inline: this composable scope can recompose (e.g. once
+            // MusicDisplayRoot's own polling starts changing state it hoists up here) and a fresh
+            // SpotifyMusicController - with its own OkHttpClient and connection pool - would
+            // restart MusicDisplayRoot's polling loop every time, since that LaunchedEffect is
+            // keyed on this instance.
+            val musicController = remember { SpotifySettings(this).clientId?.let { SpotifyMusicController(SpotifyTokenStore(this), it) } }
+            MusicDisplayRoot(
                 calendarReader = AndroidCalendarReader(this),
+                musicController = musicController,
                 orbInputs = {
                     OrbInputs(
                         talk = AtomTalkState.talk.value,

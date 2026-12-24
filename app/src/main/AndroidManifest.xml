@@ -39,6 +39,25 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".music.SpotifyLoginActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Atom">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+            </intent-filter>
+            <!-- Spotify's own OAuth redirect lands here - atom://spotify-callback, registered to
+                 match exactly what's configured for this client ID in the Spotify Developer
+                 Dashboard (see SPOTIFY_REDIRECT_URI). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="atom" android:host="spotify-callback" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".audio.CaptureService"
             android:exported="false"
