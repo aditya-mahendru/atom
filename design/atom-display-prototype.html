@@ -132,7 +132,7 @@
 precision highp float;
 attribute vec3 aDir;attribute vec4 aSeed;
 uniform vec2 uRes,uCenter;
-uniform float uRadius,uPhase,uTime,uForm,uGreen,uSwirl,uLevel,uPx,uMute;
+uniform float uRadius,uPhase,uTime,uForm,uGreen,uSwirl,uLevel,uPx,uMute,uGoogleMix;
 uniform vec3 uBands;
 varying vec4 vCol;
 vec3 ramp(vec3 a,vec3 b,vec3 c,float t){return t<.5?mix(a,b,t*2.):mix(b,c,t*2.-1.);}
@@ -167,9 +167,21 @@ void main(){
   vec3 warm=ramp(vec3(.62,.11,.03),vec3(1.,.43,.08),vec3(1.,.84,.50),heat);
   vec3 green=ramp(vec3(.01,.26,.15),vec3(.10,.78,.35),vec3(.74,1.,.56),heat);
   vec3 col=mix(warm,green,smoothstep(aSeed.y*.5,aSeed.y*.5+.5,uGreen));
+  // Boot-only: particles start in Google's brand colors and resolve to this orb's own palette
+  // as uGoogleMix fades 1->0, driven by the same uForm progress that gathers them into shape -
+  // so the cut from the stock boot animation reads as one continuous motion, not two clips.
+  vec3 gBlue=vec3(.259,.522,.957),gRed=vec3(.918,.263,.208),gYellow=vec3(.984,.737,.020),gGreen=vec3(.204,.659,.325);
+  float gi=mod(floor(aSeed.x*4.0+aSeed.z*17.0),4.0);
+  vec3 googleCol=gi<1.0?gBlue:gi<2.0?gRed:gi<3.0?gYellow:gGreen;
+  col=mix(col,googleCol,uGoogleMix);
   col=mix(col,vec3(dot(col,vec3(.3,.5,.2)))*.7,uMute);
   float al=(.24+.66*depth)*mix(1.,1.-life,ember);
   float da=step(.965,s)*(.20+.16*sin(uTime*.6+s*900.));
+  // Boot-only: the normal dust phase only shows a sparse 3.5% of particles very dimly (the
+  // ambient idle look) - too subtle to read as a burst, so make the whole dispersed field
+  // clearly visible while uGoogleMix is active, fading back to the usual sparse dust look as
+  // it resolves into the formed orb.
+  da=mix(da,.65,uGoogleMix);
   vCol=vec4(col,mix(da,al,f));
 }
 </script>
@@ -197,6 +209,7 @@ let devices=[
   {id:'pixel',name:'Pixel speaker',kind:'This device'},{id:'mac',name:'MacBook',kind:'Computer'},
   {id:'phone',name:'My phone',kind:'Phone'},{id:'tv',name:'Living room TV',kind:'Can’t be controlled from here',restricted:true}];
 let track=0,pos=47,playing=true,active='pixel',connecting=null,muted=false,timers=[],ext={level:null,bands:null};
+let bootIntroActive=false; // set by demoBoot(); cleared once the orb finishes gathering, so a later re-form (e.g. tapping to talk) doesn't replay the Google-color intro
 
 /* ---------- Interface ---------- */
 function tick(){
@@ -243,7 +256,7 @@ function setTalk(s,words=''){
   nav();
 }
 function stopTalk(){timers.forEach(clearTimeout);timers=[];setTalk('off');}
-function demoBoot(){stopTalk();setView('clock');setTalk('boot','Atom');timers.push(setTimeout(()=>setTalk('off'),5200));}
+function demoBoot(){stopTalk();setView('clock');setTalk('boot','Atom');bootIntroActive=true;timers.push(setTimeout(()=>setTalk('off'),5200));}
 function demoTalk(){
   stopTalk();if(muted)return;
   if($('sheet').open)$('sheet').close();
@@ -295,7 +308,7 @@ if(gl){
   const aD=gl.getAttribLocation(P.p,'aDir'),aS=gl.getAttribLocation(P.p,'aSeed'),aQ=gl.getAttribLocation(G.p,'a');
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
   const calm=matchMedia('(prefers-reduced-motion: reduce)').matches?.25:1;
-  const c={form:0,green:B.dataset.view==='music'?1:0,swirl:.4,speed:.5,level:0,b0:0,b1:0,b2:0,mute:0,x:null,y:0,r:0,ox:0,oy:0};
+  const c={form:0,green:B.dataset.view==='music'?1:0,swirl:.4,speed:.5,level:0,b0:0,b1:0,b2:0,mute:0,googleMix:0,x:null,y:0,r:0,ox:0,oy:0};
   let phase=2,time=0,beat=0,last=performance.now(),shown=0;
   const ease=(k,v,rate,dt)=>c[k]+=(v-c[k])*(1-Math.exp(-dt*rate));
   function frame(now){
@@ -312,6 +325,7 @@ if(gl){
     const voice=talk==='speaking'?Math.max(0,.45+.35*Math.sin(time*7.3)*Math.sin(time*2.1)+.2*Math.sin(time*13)):talk==='listening'?Math.max(0,.3+.3*Math.sin(time*5.1)*Math.sin(time*1.3)):0;
     ease('level',(talking?ext.level??voice:0)*calm,12,dt);
     c.form+=Math.sign((music||talking?1:0)-c.form)*Math.min(Math.abs((music||talking?1:0)-c.form),dt*.75);
+    if(bootIntroActive){c.googleMix=Math.max(0,1-c.form);if(c.form>=.98)bootIntroActive=false;}else{c.googleMix=0;}
     ease('green',music&&!talking?1:0,2.6,dt);ease('mute',muted?1:0,4,dt);
     ease('swirl',talk==='thinking'?2.6:music&&!talking?.7:.35,2.5,dt);
     ease('speed',(talk==='thinking'?2.6:talking?.9:music?(playing?1.1:.2):.35)*(muted?.4:1),3,dt);
@@ -334,7 +348,7 @@ if(gl){
     gl.enableVertexAttribArray(aD);gl.enableVertexAttribArray(aS);
     gl.vertexAttribPointer(aD,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(aS,4,gl.FLOAT,false,28,12);
     const u=P.u;gl.uniform2f(u.uRes,w,h);gl.uniform2f(u.uCenter,X,Y);gl.uniform3f(u.uBands,c.b0,c.b1,c.b2);
-    for(const [k,v] of Object.entries({uRadius:rad,uPhase:phase,uTime:time,uForm:c.form,uGreen:c.green,uSwirl:c.swirl,uLevel:c.level,uPx:Math.max(1.5,c.r/75)*s,uMute:c.mute}))gl.uniform1f(u[k],v);
+    for(const [k,v] of Object.entries({uRadius:rad,uPhase:phase,uTime:time,uForm:c.form,uGreen:c.green,uSwirl:c.swirl,uLevel:c.level,uPx:Math.max(1.5,c.r/75)*s,uMute:c.mute,uGoogleMix:c.googleMix}))gl.uniform1f(u[k],v);
     gl.drawArrays(gl.POINTS,0,N);
   }
   requestAnimationFrame(frame);

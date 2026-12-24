@@ -1,0 +1,11 @@
+{
+  "name": "atom-boot-animation",
+  "private": true,
+  "description": "Exports design/atom-display-prototype.html's boot scene as PNG frames for Android's bootanimation.zip format (story #20).",
+  "scripts": {
+    "export": "node export-frames.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.61.1"
+  }
+}
