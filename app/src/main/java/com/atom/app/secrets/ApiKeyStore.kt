@@ -38,7 +38,9 @@ class ApiKeyStore(context: Context) {
     /** One OpenAI key, used for both Whisper transcription and the chat-completions LLM agent. */
     var openAiApiKey: String?
         get() = prefs.getString(PREF_OPENAI_KEY, null)?.let { decrypt(it) }
-        set(value) = prefs.edit {
+        // commit = true: a BroadcastReceiver's process can be frozen the instant onReceive()
+        // returns, before apply()'s async write ever reaches disk (see DebugApiKeyReceiver).
+        set(value) = prefs.edit(commit = true) {
             if (value == null) remove(PREF_OPENAI_KEY) else putString(PREF_OPENAI_KEY, encrypt(value))
         }
 
