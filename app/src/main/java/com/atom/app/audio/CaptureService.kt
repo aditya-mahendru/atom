@@ -57,12 +57,15 @@ import com.atom.app.wakeword.WakeWordSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // The "heard you" cue plays on the same speaker the mic is about to listen through - starting to
 // record immediately risks the speaker's own output bleeding into the mic and reading as the
@@ -127,15 +130,17 @@ class CaptureService : Service() {
         // scheduled, even if the process died at some unlucky point between the two.
         reminders.rescheduleAll()
         val calendarReader = AndroidCalendarReader(this)
-        val musicTools = SpotifySettings(this).clientId?.let { clientId ->
-            val musicController = SpotifyMusicController(SpotifyTokenStore(this), clientId)
+        val musicController = SpotifySettings(this).clientId?.let { clientId ->
+            SpotifyMusicController(SpotifyTokenStore(this), clientId)
+        }
+        val musicTools = musicController?.let { controller ->
             listOf(
-                PlayMusicTool(musicController),
-                PauseMusicTool(musicController),
-                NextTrackTool(musicController),
-                PreviousTrackTool(musicController),
-                SeekMusicTool(musicController),
-                TransferPlaybackTool(musicController),
+                PlayMusicTool(controller),
+                PauseMusicTool(controller),
+                NextTrackTool(controller),
+                PreviousTrackTool(controller),
+                SeekMusicTool(controller),
+                TransferPlaybackTool(controller),
             )
         }.orEmpty()
         val agent: LlmAgent = OpenAiLlmAgent(
@@ -160,44 +165,62 @@ class CaptureService : Service() {
         )
         val commandRecorder = CommandRecorder()
         val audioCue: AudioCue = ChimeAudioCue()
+        val musicDucker = MusicDucker(musicController)
+        val localPlaybackDucker = LocalPlaybackDucker(this)
         try {
             val monitor = WakeWordMonitor(AtomAudioBus, detector)
             coroutineScope {
                 launch {
+                    // A plain collect{} lambda runs to completion before the flow's next emission
+                    // is delivered - it wouldn't let a new "Hey Atom" interrupt one already being
+                    // handled. Running each one as its own cancellable child job, and cancelling
+                    // whatever's still running first, is what makes barge-in (talking over a reply
+                    // or music) actually stop the old interaction instead of just queuing behind
+                    // it. Wake-word detection itself is never suppressed while handling one of
+                    // these any more (see AcousticEchoCanceler in MicAudioSource) - that's what
+                    // lets a genuine new wake word arrive while Atom is still speaking at all.
+                    var current: Job? = null
                     monitor.detections.collect {
-                        Log.i("CaptureService", "Wake word detected")
-                        audioCue.heard()
-                        AtomTalkState.setTalk(TalkState.LISTENING)
-                        try {
-                            delay(CUE_SETTLE_MS)
-                            val recorded = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
-                            AtomTalkState.setTalk(TalkState.THINKING)
-                            val result = speechToText.transcribe(recorded.samples, SAMPLE_RATE_HZ)
-                            Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
-                            if (result is TranscriptionResult.Success) {
-                                if (isStopCommand(result.text) && RingingService.ringingReminderId.value != null) {
-                                    Log.i("CaptureService", "\"Stop\" silencing a ringing timer, no LLM call")
-                                    startService(Intent(this@CaptureService, RingingService::class.java).setAction(RingingService.ACTION_STOP))
-                                } else {
-                                    val reply = agent.respond(result.text)
-                                    Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
-                                    if (reply is AgentResult.Success) {
-                                        // suppressed, not mute()/unmute(): the mic stays physically
-                                        // capturing, so there's nothing for the user's own manual mute
-                                        // (via the notification) to race against while Atom is speaking.
-                                        monitor.suppressed = true
-                                        AtomTalkState.setTalk(TalkState.SPEAKING)
-                                        try {
+                        current?.cancel()
+                        current = launch {
+                            Log.i("CaptureService", "Wake word detected")
+                            audioCue.heard()
+                            AtomTalkState.setTalk(TalkState.LISTENING)
+                            // Not awaited: duck() makes real Spotify HTTP calls, and recording
+                            // should start the instant the cue settles, not after a network
+                            // round trip - a slightly late duck is fine, a clipped command isn't.
+                            launch { musicDucker.duck() }
+                            localPlaybackDucker.duck()
+                            try {
+                                delay(CUE_SETTLE_MS)
+                                val recorded = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
+                                AtomTalkState.setTalk(TalkState.THINKING)
+                                val result = speechToText.transcribe(recorded.samples, SAMPLE_RATE_HZ)
+                                Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
+                                if (result is TranscriptionResult.Success) {
+                                    if (isStopCommand(result.text) && RingingService.ringingReminderId.value != null) {
+                                        Log.i("CaptureService", "\"Stop\" silencing a ringing timer, no LLM call")
+                                        startService(Intent(this@CaptureService, RingingService::class.java).setAction(RingingService.ACTION_STOP))
+                                    } else {
+                                        val reply = agent.respond(result.text)
+                                        Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
+                                        if (reply is AgentResult.Success) {
+                                            AtomTalkState.setTalk(TalkState.SPEAKING)
                                             tts.speakSentences(reply.text)
                                             audioCue.done()
-                                        } finally {
-                                            monitor.suppressed = false
                                         }
                                     }
                                 }
+                            } finally {
+                                localPlaybackDucker.restore()
+                                // A barge-in cancels this job to start the next one - finally
+                                // still runs, but a cancelled Job's own suspend calls (restore()
+                                // calls the real setVolume network request) throw immediately
+                                // without NonCancellable, so the duck from *this* interaction
+                                // would never actually get restored.
+                                withContext(NonCancellable) { musicDucker.restore() }
+                                AtomTalkState.setTalk(TalkState.OFF)
                             }
-                        } finally {
-                            AtomTalkState.setTalk(TalkState.OFF)
                         }
                     }
                 }
