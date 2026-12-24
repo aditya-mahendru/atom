@@ -1,5 +1,8 @@
 package com.atom.app.display
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,16 +26,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.atom.app.audio.TalkState
 import com.atom.app.calendar.CalendarEvent
 import com.atom.app.calendar.CalendarReader
 import com.atom.app.calendar.upcomingEvents
+import com.atom.app.orb.OrbCanvas
+import com.atom.app.orb.OrbInputs
 import java.time.Clock
 import java.time.Duration
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+// Matches design/atom-display-prototype.html's own `.fade` transition: opacity/visibility ease
+// over .6s, transform over .8s, both on the same cubic-bezier(.2,.8,.2,1) curve.
+private const val FADE_MS = 600
+private const val TRANSFORM_MS = 800
+private val FadeEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
 // Matches design/atom-display-prototype.html's own palette.
 private val BgColor = Color(0xFF0B0706)
@@ -46,11 +62,17 @@ private const val CLOCK_TICK_INTERVAL_MS = 1_000L
 
 /**
  * The passive clock/calendar display - time, date, the next three upcoming events with a
- * countdown on the soonest one, "Nothing else today" when there's nothing left. The particle orb
- * itself is story #17's scope, not this one; the space it'll occupy is just background for now.
+ * countdown on the soonest one, "Nothing else today" when there's nothing left - plus the
+ * particle orb (story #17) as a background layer. [orbInputs] defaults to an inert, idle orb
+ * (used by previews/tests that don't care about it); the real app supplies live state.
  */
 @Composable
-fun ClockScreen(calendarReader: CalendarReader, clock: Clock = Clock.systemDefaultZone()) {
+fun ClockScreen(
+    calendarReader: CalendarReader,
+    clock: Clock = Clock.systemDefaultZone(),
+    orbInputs: () -> OrbInputs = { OrbInputs(TalkState.OFF, musicPlaying = false, muted = false, micLevel = 0f) },
+    talkState: StateFlow<TalkState> = MutableStateFlow(TalkState.OFF),
+) {
     var now by remember { mutableStateOf(clock.instant()) }
     var fetchedEvents by remember { mutableStateOf<List<CalendarEvent>>(emptyList()) }
 
@@ -79,13 +101,27 @@ fun ClockScreen(calendarReader: CalendarReader, clock: Clock = Clock.systemDefau
     val state = clockStateAt(now, zone, candidates)
     val offset = burnInOffsetFor(now.atZone(zone).minute)
     val dimAlpha = displayAlphaAt(now.atZone(zone).toLocalTime())
+    val talk by talkState.collectAsState()
 
-    ClockSceneContent(state, offset, dimAlpha)
+    ClockSceneContent(state, offset, dimAlpha, orbInputs, talk)
 }
 
 @Composable
-private fun ClockSceneContent(state: ClockState, offset: BurnInOffset, dimAlpha: Float) {
+private fun ClockSceneContent(
+    state: ClockState,
+    offset: BurnInOffset,
+    dimAlpha: Float,
+    orbInputs: () -> OrbInputs,
+    talk: TalkState,
+) {
     val isLandscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    // Mirrors design/atom-display-prototype.html: the big clock/events yield to the orb and a
+    // small corner readout takes over while Atom is listening/thinking/speaking, both as a
+    // smooth cross-fade+morph rather than an instant swap.
+    val talking = talk != TalkState.OFF
+    val clockAlpha by animateFloatAsState(if (talking) 0f else 1f, tween(FADE_MS, easing = FadeEasing), label = "clockAlpha")
+    val clockScale by animateFloatAsState(if (talking) 0.96f else 1f, tween(TRANSFORM_MS, easing = FadeEasing), label = "clockScale")
+    val miniAlpha by animateFloatAsState(if (talking) 1f else 0f, tween(FADE_MS, easing = FadeEasing), label = "miniAlpha")
 
     Box(
         Modifier
@@ -94,7 +130,12 @@ private fun ClockSceneContent(state: ClockState, offset: BurnInOffset, dimAlpha:
             .alpha(dimAlpha),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.offset(x = offset.xDp.dp, y = offset.yDp.dp)) {
+        OrbCanvas(inputsProvider = orbInputs, modifier = Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .offset(x = offset.xDp.dp, y = offset.yDp.dp)
+                .graphicsLayer(alpha = clockAlpha, scaleX = clockScale, scaleY = clockScale),
+        ) {
             if (isLandscape) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 48.dp),
@@ -112,6 +153,14 @@ private fun ClockSceneContent(state: ClockState, offset: BurnInOffset, dimAlpha:
                 }
             }
         }
+        MiniClock(state.time, Modifier.align(Alignment.TopStart).graphicsLayer(alpha = miniAlpha))
+    }
+}
+
+@Composable
+private fun MiniClock(time: String, modifier: Modifier = Modifier) {
+    Row(modifier.padding(start = 24.dp, top = 18.dp), verticalAlignment = Alignment.Bottom) {
+        Text(time, color = InkColor, fontSize = 20.sp)
     }
 }
 

@@ -137,28 +137,35 @@ class CaptureService : Service() {
                 launch {
                     monitor.detections.collect {
                         Log.i("CaptureService", "Wake word detected")
-                        val audio = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
-                        val result = speechToText.transcribe(audio, SAMPLE_RATE_HZ)
-                        Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
-                        if (result is TranscriptionResult.Success) {
-                            if (isStopCommand(result.text) && RingingService.ringingReminderId.value != null) {
-                                Log.i("CaptureService", "\"Stop\" silencing a ringing timer, no LLM call")
-                                startService(Intent(this@CaptureService, RingingService::class.java).setAction(RingingService.ACTION_STOP))
-                            } else {
-                                val reply = agent.respond(result.text)
-                                Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
-                                if (reply is AgentResult.Success) {
-                                    // suppressed, not mute()/unmute(): the mic stays physically
-                                    // capturing, so there's nothing for the user's own manual mute
-                                    // (via the notification) to race against while Atom is speaking.
-                                    monitor.suppressed = true
-                                    try {
-                                        tts.speakSentences(reply.text)
-                                    } finally {
-                                        monitor.suppressed = false
+                        AtomTalkState.setTalk(TalkState.LISTENING)
+                        try {
+                            val audio = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
+                            AtomTalkState.setTalk(TalkState.THINKING)
+                            val result = speechToText.transcribe(audio, SAMPLE_RATE_HZ)
+                            Log.i("CaptureService", "Transcription result: ${result.logSafeSummary()}")
+                            if (result is TranscriptionResult.Success) {
+                                if (isStopCommand(result.text) && RingingService.ringingReminderId.value != null) {
+                                    Log.i("CaptureService", "\"Stop\" silencing a ringing timer, no LLM call")
+                                    startService(Intent(this@CaptureService, RingingService::class.java).setAction(RingingService.ACTION_STOP))
+                                } else {
+                                    val reply = agent.respond(result.text)
+                                    Log.i("CaptureService", "Agent reply: ${reply.agentLogSafeSummary()}")
+                                    if (reply is AgentResult.Success) {
+                                        // suppressed, not mute()/unmute(): the mic stays physically
+                                        // capturing, so there's nothing for the user's own manual mute
+                                        // (via the notification) to race against while Atom is speaking.
+                                        monitor.suppressed = true
+                                        AtomTalkState.setTalk(TalkState.SPEAKING)
+                                        try {
+                                            tts.speakSentences(reply.text)
+                                        } finally {
+                                            monitor.suppressed = false
+                                        }
                                     }
                                 }
                             }
+                        } finally {
+                            AtomTalkState.setTalk(TalkState.OFF)
                         }
                     }
                 }
@@ -226,6 +233,7 @@ class CaptureService : Service() {
         } else if (!controller.isCapturing && !controller.isMuted) {
             controller.start()
         }
+        AtomTalkState.setMuted(controller.isMuted)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, buildNotification(), foregroundServiceType())
         } else {
@@ -239,6 +247,8 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         controller.mute()
+        AtomTalkState.setMuted(controller.isMuted)
+        AtomTalkState.setTalk(TalkState.OFF)
         scope.cancel() // triggers runWakeWordDetection()'s own finally, asynchronously but safely ordered
         runningInstance = null
         super.onDestroy()
