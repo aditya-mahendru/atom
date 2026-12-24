@@ -52,6 +52,10 @@ fun MusicDisplayRoot(
     var displayedProgressMs by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
 
+    val devicePickerState = remember { DevicePickerState() }
+    var showDevicePicker by remember { mutableStateOf(false) }
+    var devices by remember { mutableStateOf<List<SpotifyDevice>>(emptyList()) }
+
     LaunchedEffect(musicController) {
         while (true) {
             val result = musicController.nowPlaying()
@@ -62,6 +66,13 @@ fun MusicDisplayRoot(
             }
             screenState.onPoll(result)
             visibility = screenState.visibility
+            // Polled on the same cadence as nowPlaying, not just while the device picker is open -
+            // otherwise the active-device name next to the controls would be stuck on "Choose a
+            // device" until the picker was opened once, and go stale again as soon as it closed.
+            (musicController.listDevices() as? MusicResult.Devices)?.let {
+                devices = it.devices
+                devicePickerState.onDevicesPolled(it.devices)
+            }
             delay(POLL_INTERVAL_MS)
         }
     }
@@ -102,6 +113,21 @@ fun MusicDisplayRoot(
                         onNext = { scope.launch { musicController.next() } },
                         onPrevious = { scope.launch { musicController.previous() } },
                         onSeek = { positionMs -> scope.launch { musicController.seekTo(positionMs) } },
+                        activeDeviceName = devices.firstOrNull { it.isActive }?.name,
+                        onOpenDevices = { showDevicePicker = true },
+                    )
+                }
+                if (showDevicePicker) {
+                    DevicePickerSheet(
+                        devices = devices,
+                        statusFor = devicePickerState::statusFor,
+                        onSelect = { device ->
+                            devicePickerState.markPending(device.id)
+                            scope.launch { musicController.transferPlayback(device.id) }
+                        },
+                        onVolumeChange = { device, percent -> scope.launch { musicController.setVolume(device.id, percent) } },
+                        onDismiss = { showDevicePicker = false },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }

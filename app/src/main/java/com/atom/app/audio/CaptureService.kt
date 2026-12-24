@@ -29,6 +29,7 @@ import com.atom.app.music.SeekMusicTool
 import com.atom.app.music.SpotifyMusicController
 import com.atom.app.music.SpotifySettings
 import com.atom.app.music.SpotifyTokenStore
+import com.atom.app.music.TransferPlaybackTool
 import com.atom.app.secrets.ApiKeyStore
 import com.atom.app.speech.CommandRecorder
 import com.atom.app.speech.TranscriptionResult
@@ -132,6 +133,7 @@ class CaptureService : Service() {
                 NextTrackTool(musicController),
                 PreviousTrackTool(musicController),
                 SeekMusicTool(musicController),
+                TransferPlaybackTool(musicController),
             )
         }.orEmpty()
         val agent: LlmAgent = OpenAiLlmAgent(

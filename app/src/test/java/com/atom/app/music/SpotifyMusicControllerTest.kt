@@ -176,4 +176,85 @@ class SpotifyMusicControllerTest {
         val secondRefresh = server.takeRequest()
         assertTrue(secondRefresh.body.readUtf8().contains("refresh_token=rotated&"))
     }
+
+    @Test
+    fun `listDevices parses the device list, marking the active one and nulling volume where unsupported`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"devices": [
+                     {"id": "a", "name": "Pixel 7", "type": "Smartphone", "is_active": true,
+                      "is_restricted": false, "volume_percent": 80, "supports_volume": true},
+                     {"id": "b", "name": "Office Speaker", "type": "Speaker", "is_active": false,
+                      "is_restricted": false, "volume_percent": 50, "supports_volume": false}
+                   ]}""",
+            ),
+        )
+
+        val result = controllerAgainst().listDevices()
+
+        assertEquals(
+            MusicResult.Devices(
+                listOf(
+                    SpotifyDevice("a", "Pixel 7", "Smartphone", isActive = true, isRestricted = false, volumePercent = 80),
+                    SpotifyDevice("b", "Office Speaker", "Speaker", isActive = false, isRestricted = false, volumePercent = null),
+                ),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `listDevices drops devices Spotify sends with no id - there's nothing to select`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"devices": [{"name": "Mystery", "type": "Speaker"}]}"""))
+
+        val result = controllerAgainst().listDevices()
+
+        assertEquals(MusicResult.Devices(emptyList()), result)
+    }
+
+    @Test
+    fun `a 200 with an unparseable device list body becomes an UnknownError, not a thrown exception`() = runTest {
+        server.enqueue(MockResponse().setBody("<html>captive portal</html>"))
+
+        assertTrue(controllerAgainst().listDevices() is MusicResult.UnknownError)
+    }
+
+    @Test
+    fun `transferPlayback PUTs the device id as a JSON body and reports Success`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        val result = controllerAgainst().transferPlayback("device-123")
+
+        assertEquals(MusicResult.Success, result)
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/v1/me/player", request.path)
+        assertEquals("""{"device_ids":["device-123"],"play":true}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `transferring to a device Spotify can't find reports no active device`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+
+        assertEquals(MusicResult.NoActiveDevice, controllerAgainst().transferPlayback("gone"))
+    }
+
+    @Test
+    fun `setVolume sends the percent and device id as query parameters`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        val result = controllerAgainst().setVolume("device-123", 65)
+
+        assertEquals(MusicResult.Success, result)
+        assertEquals("/v1/me/player/volume?volume_percent=65&device_id=device-123", server.takeRequest().path)
+    }
+
+    @Test
+    fun `setVolume URL-encodes a device id instead of splicing it into the query string raw`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        controllerAgainst().setVolume("weird id&with=chars", 50)
+
+        assertEquals("/v1/me/player/volume?volume_percent=50&device_id=weird+id%26with%3Dchars", server.takeRequest().path)
+    }
 }

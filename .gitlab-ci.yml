@@ -175,7 +175,7 @@ sonarqube:
       -Dsonar.sources=app/src/main/java
       -Dsonar.tests=app/src/test/java
       -Dsonar.exclusions=.cache/**
-      -Dsonar.coverage.exclusions=**/*Service.kt,**/*Activity.kt,**/*Receiver.kt,**/Mic*Source.kt,**/ApiKeyStore.kt,**/AndroidTextToSpeech.kt,**/MediaPlayerPlayback.kt,**/ReminderScheduler.kt,**/AndroidCalendarReader.kt,**/ClockScreen.kt,**/LibrespotBridge.kt,**/OrbRenderer.kt,**/MusicActivityPoller.kt,**/OrbCanvas.kt,**/SpotifyTokenStore.kt,**/MusicScreen.kt,**/MusicDisplayRoot.kt
+      -Dsonar.coverage.exclusions=**/*Service.kt,**/*Activity.kt,**/*Receiver.kt,**/Mic*Source.kt,**/ApiKeyStore.kt,**/AndroidTextToSpeech.kt,**/MediaPlayerPlayback.kt,**/ReminderScheduler.kt,**/AndroidCalendarReader.kt,**/ClockScreen.kt,**/LibrespotBridge.kt,**/OrbRenderer.kt,**/MusicActivityPoller.kt,**/OrbCanvas.kt,**/SpotifyTokenStore.kt,**/MusicScreen.kt,**/MusicDisplayRoot.kt,**/DevicePickerSheet.kt
       -Dsonar.qualitygate.wait=true
       $EXTRA
   rules:
