@@ -22,8 +22,12 @@ repos:
         # committed rather than rebuilt per-pipeline. Same reasoning for the bt_focus_zygisk
         # Magisk module's .so (story 14, device/README.md) - it's statically linked against
         # libc++, which is what Zygisk's restricted loader namespace requires, making it larger
-        # than a typical small native lib.
-        exclude: ^app/src/(main/assets|test/resources)/wakeword/.*\.(onnx|wav)$|^app/src/main/jniLibs/arm64-v8a/liblibrespot_bridge\.so$|^device/magisk-modules/bt_focus_zygisk/zygisk/arm64-v8a\.so$
+        # than a typical small native lib. Same reasoning for the boot_animation Magisk module's
+        # bootanimation.zip/bootanimation-dark.zip (story 20, device/README.md) - a 156-frame PNG
+        # sequence stored uncompressed (Android's bootanimation format requirement), already
+        # pngquant'd down from 79MB, duplicated under both names since AOSP's BootAnimation.cpp
+        # picks one or the other based on ro.boot.theme.
+        exclude: ^app/src/(main/assets|test/resources)/wakeword/.*\.(onnx|wav)$|^app/src/main/jniLibs/arm64-v8a/liblibrespot_bridge\.so$|^device/magisk-modules/bt_focus_zygisk/zygisk/arm64-v8a\.so$|^device/magisk-modules/boot_animation/system/product/media/bootanimation(-dark)?\.zip$
       - id: detect-private-key
 
   # Secrets: blocks the commit before a key ever reaches GitLab

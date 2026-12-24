@@ -16,3 +16,8 @@ token-usage.csv
 .DS_Store
 # Rust build output (rust/librespot-bridge, rust/vendor/*) - Cargo.lock is still committed.
 target/
+# device/boot-animation build intermediates (regenerate with export-frames.js + pack.sh) - only
+# the packed device/magisk-modules/boot_animation/system/media/bootanimation.zip is committed.
+device/boot-animation/node_modules/
+device/boot-animation/frames/
+device/boot-animation/bootanimation.zip

@@ -1,0 +1,6 @@
+id=boot_animation
+name=Atom Boot Animation
+version=v1
+versionCode=1
+author=atom-project
+description=Overlays /product/media/bootanimation.zip and bootanimation-dark.zip with the particle orb + "Atom" boot scene from design/atom-display-prototype.html (story #20). Systemless - no system partition write. Reversible: disable/remove this module in Magisk to restore the stock boot animation.
