@@ -23,6 +23,12 @@ See CLAUDE.md's story #14 entry for the full root-cause chain. The fix: inject i
 `AdapterService.deprecatedGetAdapterService().getA2dpSinkService().get().requestAudioFocus(null, true)`
 directly, since that method only exists in-process with no Binder/AIDL exposure.
 
+v2 gates every call on `A2dpSinkService.getConnectedDevices()` being non-empty, re-asserting
+focus only while something is actually connected - v1 re-asserted unconditionally every 5s
+forever, which stole audio focus from local apps' own playback with nothing even connected over
+Bluetooth (story #26's "wake-word mic capture pauses local music" turned out to be this, not the
+mic pipeline - see CLAUDE.md's story #14 entry).
+
 Install: enable Zygisk in Magisk's own settings (reboot once for that to take effect), then copy
 `module.prop` and `zygisk/arm64-v8a.so` to `/data/adb/modules/bt_focus_zygisk/` on-device (as
 root) and reboot again. Magisk only re-reads a module's library at its own daemon startup, not
