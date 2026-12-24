@@ -1,11 +1,14 @@
 package com.atom.app.music
 
 import java.io.IOException
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -33,6 +36,23 @@ private data class Artist(val name: String = "")
 
 @Serializable
 private data class Album(val name: String = "")
+
+@Serializable
+private data class DevicesResponse(val devices: List<DeviceItem> = emptyList())
+
+@Serializable
+private data class DeviceItem(
+    val id: String? = null,
+    val name: String = "",
+    val type: String = "",
+    @SerialName("is_active") val isActive: Boolean = false,
+    @SerialName("is_restricted") val isRestricted: Boolean = false,
+    @SerialName("volume_percent") val volumePercent: Int? = null,
+    @SerialName("supports_volume") val supportsVolume: Boolean = true,
+)
+
+@Serializable
+private data class TransferRequest(@SerialName("device_ids") val deviceIds: List<String>, val play: Boolean)
 
 /** The raw shape of an HTTP response, before it's turned into the per-endpoint [MusicResult] -
  * keeps the "retry once after a refresh" logic in [SpotifyMusicController.authorized] from needing
@@ -95,6 +115,42 @@ class SpotifyMusicController(
     override suspend fun next(): MusicResult = control("POST", "/me/player/next")
     override suspend fun previous(): MusicResult = control("POST", "/me/player/previous")
     override suspend fun seekTo(positionMs: Long): MusicResult = control("PUT", "/me/player/seek?position_ms=$positionMs")
+
+    override suspend fun listDevices(): MusicResult = authorized(
+        request = { token -> Request.Builder().url("$baseUrl/me/player/devices").header("Authorization", "Bearer $token").get().build() },
+        onOk = { ok ->
+            val parsed = try {
+                lenientJson.decodeFromString<DevicesResponse>(ok.bodyOrNull.orEmpty())
+            } catch (e: Exception) {
+                return@authorized MusicResult.UnknownError("couldn't parse Spotify's device list response: ${e.message}")
+            }
+            MusicResult.Devices(
+                parsed.devices.mapNotNull { device ->
+                    val id = device.id ?: return@mapNotNull null
+                    SpotifyDevice(
+                        id = id,
+                        name = device.name,
+                        type = device.type,
+                        isActive = device.isActive,
+                        isRestricted = device.isRestricted,
+                        volumePercent = if (device.supportsVolume) device.volumePercent else null,
+                    )
+                },
+            )
+        },
+    )
+
+    override suspend fun transferPlayback(deviceId: String): MusicResult = authorized(
+        request = { token ->
+            val body = lenientJson.encodeToString(TransferRequest(deviceIds = listOf(deviceId), play = true))
+                .toRequestBody("application/json".toMediaType())
+            Request.Builder().url("$baseUrl/me/player").header("Authorization", "Bearer $token").put(body).build()
+        },
+        onOk = { MusicResult.Success },
+    )
+
+    override suspend fun setVolume(deviceId: String, percent: Int): MusicResult =
+        control("PUT", "/me/player/volume?volume_percent=$percent&device_id=${URLEncoder.encode(deviceId, "UTF-8")}")
 
     private suspend fun control(method: String, path: String): MusicResult = authorized(
         request = { token ->

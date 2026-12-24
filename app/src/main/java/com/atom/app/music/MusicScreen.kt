@@ -2,6 +2,7 @@ package com.atom.app.music
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,8 @@ fun MusicScreen(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (positionMs: Long) -> Unit,
+    activeDeviceName: String?,
+    onOpenDevices: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.Start) {
@@ -104,7 +107,26 @@ fun MusicScreen(
             IconButton(onClick = onNext, modifier = Modifier.semantics { contentDescription = "Next track" }) {
                 SkipIcon(forward = true, color = InkColor)
             }
+            Row(
+                Modifier.padding(start = 6.dp)
+                    .clickable(onClick = onOpenDevices)
+                    .semantics { contentDescription = "Change output device" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DeviceIcon(color = DimColor)
+                Text(activeDeviceName ?: "Choose a device", color = DimColor, fontSize = 14.sp)
+            }
         }
+    }
+}
+
+@Composable
+private fun DeviceIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(16.dp)) {
+        val strokeWidth = size.width * 0.1f
+        drawRect(color, topLeft = Offset(size.width * 0.2f, 0f), size = androidx.compose.ui.geometry.Size(size.width * 0.6f, size.height), style = androidx.compose.ui.graphics.drawscope.Stroke(strokeWidth))
+        drawCircle(color, radius = size.width * 0.1f, center = Offset(size.width / 2, size.height * 0.68f))
     }
 }
 

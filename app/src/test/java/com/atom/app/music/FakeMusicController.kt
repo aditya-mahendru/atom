@@ -12,6 +12,10 @@ class FakeMusicController(var result: MusicResult = MusicResult.NoActiveDevice) 
         private set
     var lastSeekPositionMs: Long? = null
         private set
+    var lastTransferDeviceId: String? = null
+        private set
+    var lastVolumeCall: Pair<String, Int>? = null
+        private set
 
     override suspend fun nowPlaying(): MusicResult = result
 
@@ -37,6 +41,18 @@ class FakeMusicController(var result: MusicResult = MusicResult.NoActiveDevice) 
 
     override suspend fun seekTo(positionMs: Long): MusicResult {
         lastSeekPositionMs = positionMs
+        return result
+    }
+
+    override suspend fun listDevices(): MusicResult = result
+
+    override suspend fun transferPlayback(deviceId: String): MusicResult {
+        lastTransferDeviceId = deviceId
+        return result
+    }
+
+    override suspend fun setVolume(deviceId: String, percent: Int): MusicResult {
+        lastVolumeCall = deviceId to percent
         return result
     }
 }
