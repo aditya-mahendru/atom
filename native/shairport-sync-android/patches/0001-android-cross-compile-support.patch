@@ -1,0 +1,57 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -47,7 +47,10 @@
+
+ # Checks for libraries.
+ if test "x${with_os}" = xlinux -o "x${with_os}" = xfreebsd ; then
+- AC_CHECK_LIB([rt],[clock_gettime], , AC_MSG_ERROR(librt needed))
++ case "$host" in
++   *android*) ;; # Bionic has clock_gettime in libc itself, no separate librt exists
++   *) AC_CHECK_LIB([rt],[clock_gettime], , AC_MSG_ERROR(librt needed)) ;;
++ esac
+ fi
+
+ if test "x${with_os}" = xopenbsd ; then
+@@ -59,6 +62,16 @@
+ AM_CONDITIONAL([BUILD_FOR_FREEBSD], [test "x${with_os}" = xfreebsd ])
+ AM_CONDITIONAL([BUILD_FOR_OPENBSD], [test "x${with_os}" = xopenbsd ])
+ AM_CONDITIONAL([BUILD_FOR_DARWIN], [test "x${with_os}" = xdarwin ])
++
++# Bionic implements no POSIX thread cancellation at all (pthread_cancel,
++# pthread_setcancelstate, pthread_testcancel, PTHREAD_CANCEL_* and
++# pthread_attr_setinheritsched are all undeclared); android_pthread_compat.c
++# provides a cooperative, signal-interrupted compatibility layer for it.
++case "$host" in
++  *android*) host_is_android=yes ;;
++  *) host_is_android=no ;;
++esac
++AM_CONDITIONAL([HOST_IS_ANDROID], [test "x$host_is_android" = xyes])
+
+ ##### Some build systems are not fully using pkg-config, so we can use the flag ${with_pkg_config} on a case-by-case basis
+ ##### to control how to deal with them
+@@ -69,7 +82,10 @@
+ ##### The following check for the pthreads library doesn't put the compiler into the correct pthread mode
+ ##### so we add the -pthread compilation flag in AMFLAGS in the Makefile.am as well.
+
+-AC_CHECK_LIB([pthread],[pthread_create], , AC_MSG_ERROR(pthread library needed))
++case "$host" in
++  *android*) ;; # Bionic has pthread_create in libc itself, no separate libpthread exists
++  *) AC_CHECK_LIB([pthread],[pthread_create], , AC_MSG_ERROR(pthread library needed)) ;;
++esac
+ AC_CHECK_LIB([m],[exp], , AC_MSG_ERROR(maths library needed))
+
+ if  test "x${with_pkg_config}" = xyes ; then
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -68,6 +68,11 @@
+ endif
+ endif
+
++if HOST_IS_ANDROID
++AM_CFLAGS += --include=android_pthread_compat.h
++shairport_sync_SOURCES += android_pthread_compat.c
++endif
++
+ # include version information from git if available
+ if USE_GIT_VERSION
+ ## Check if the git version information has changed and rebuild gitversion.h if so
