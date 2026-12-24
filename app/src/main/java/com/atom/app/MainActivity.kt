@@ -15,11 +15,20 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.atom.app.audio.AtomMicLevel
+import com.atom.app.audio.AtomTalkState
 import com.atom.app.audio.CaptureService
 import com.atom.app.calendar.AndroidCalendarReader
 import com.atom.app.display.ClockScreen
+import com.atom.app.orb.MusicActivityPoller
+import com.atom.app.orb.OrbInputs
 
 class MainActivity : ComponentActivity() {
+    // Built in onCreate(), not as a field initializer: the Activity's Context isn't attached yet
+    // during its own constructor (attachBaseContext runs later), so MusicActivityPoller's
+    // getSystemService call would hit a null base context if built here as a property.
+    private lateinit var musicActivityPoller: MusicActivityPoller
+
     private val requestPermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
@@ -36,8 +45,21 @@ class MainActivity : ComponentActivity() {
         // shouldn't sit on top of the clock.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
+        musicActivityPoller = MusicActivityPoller(this)
+        musicActivityPoller.start()
         setContent {
-            ClockScreen(calendarReader = AndroidCalendarReader(this))
+            ClockScreen(
+                calendarReader = AndroidCalendarReader(this),
+                orbInputs = {
+                    OrbInputs(
+                        talk = AtomTalkState.talk.value,
+                        musicPlaying = musicActivityPoller.isActive,
+                        muted = AtomTalkState.muted.value,
+                        micLevel = AtomMicLevel.level.value,
+                    )
+                },
+                talkState = AtomTalkState.talk,
+            )
         }
         requestPermissionsAndStart()
         // SpotifyConnectService (story 22) is NOT started here - Spotify blocks any newly-
@@ -46,6 +68,11 @@ class MainActivity : ComponentActivity() {
         // CLAUDE.md's story 22 notes). The service itself is left in place, working and tested up
         // to that point, in case Spotify ever lifts this - just not auto-started while it can't
         // actually play anything.
+    }
+
+    override fun onDestroy() {
+        musicActivityPoller.stop()
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
