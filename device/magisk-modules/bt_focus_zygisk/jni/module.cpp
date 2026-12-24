@@ -124,7 +124,7 @@ static jclass findAppClass(JNIEnv *env, const char *dotOrSlashName) {
     return (jclass) result;
 }
 
-enum class FocusAttemptResult { kGranted, kNotReadyYet, kGivenUp };
+enum class FocusAttemptResult { kGranted, kNotReadyYet, kGivenUp, kNoDeviceConnected };
 
 // One attempt at resolving the live A2dpSinkService instance and calling its
 // requestAudioFocus(). Cleans up every local ref it creates on every path.
@@ -194,6 +194,52 @@ static FocusAttemptResult tryRequestAudioFocusOnce(JNIEnv *env, int attempt) {
     }
 
     jclass serviceClass = env->GetObjectClass(service);
+
+    // Only request focus while something is actually connected to sink audio from - otherwise
+    // this runs forever regardless of Bluetooth even being in use, permanently stealing
+    // AUDIOFOCUS_GAIN from whatever local app (music, etc.) is currently playing every
+    // kMaintainIntervalSeconds. getConnectedDevices() is public and declared directly on
+    // A2dpSinkService (confirmed via AOSP source, not assumed).
+    jmethodID getConnectedDevices = env->GetMethodID(serviceClass, "getConnectedDevices", "()Ljava/util/List;");
+    if (getConnectedDevices == nullptr) {
+        env->ExceptionClear();
+        LOGE("attempt %d: getConnectedDevices method not found on resolved A2dpSinkService instance", attempt);
+        env->DeleteLocalRef(service);
+        env->DeleteLocalRef(serviceClass);
+        env->DeleteLocalRef(adapterClass);
+        return FocusAttemptResult::kGivenUp;
+    }
+    jobject connectedDevices = env->CallObjectMethod(service, getConnectedDevices);
+    if (checkAndClearException(env, "A2dpSinkService.getConnectedDevices()") || connectedDevices == nullptr) {
+        if (connectedDevices != nullptr) env->DeleteLocalRef(connectedDevices);
+        env->DeleteLocalRef(service);
+        env->DeleteLocalRef(serviceClass);
+        env->DeleteLocalRef(adapterClass);
+        return FocusAttemptResult::kNotReadyYet;
+    }
+    jclass listClass = env->FindClass("java/util/List");
+    jmethodID isEmpty = listClass == nullptr ? nullptr : env->GetMethodID(listClass, "isEmpty", "()Z");
+    if (listClass != nullptr) env->DeleteLocalRef(listClass);
+    if (isEmpty == nullptr) {
+        env->ExceptionClear();
+        LOGE("attempt %d: java.util.List method lookup failed", attempt);
+        env->DeleteLocalRef(connectedDevices);
+        env->DeleteLocalRef(service);
+        env->DeleteLocalRef(serviceClass);
+        env->DeleteLocalRef(adapterClass);
+        return FocusAttemptResult::kGivenUp;
+    }
+    jboolean noDevices = env->CallBooleanMethod(connectedDevices, isEmpty);
+    bool emptyCheckThrew = checkAndClearException(env, "List.isEmpty()");
+    env->DeleteLocalRef(connectedDevices);
+    if (emptyCheckThrew || noDevices) {
+        env->DeleteLocalRef(service);
+        env->DeleteLocalRef(serviceClass);
+        env->DeleteLocalRef(adapterClass);
+        LOGI("attempt %d: no A2DP sink device connected, not requesting focus", attempt);
+        return FocusAttemptResult::kNoDeviceConnected;
+    }
+
     jmethodID requestFocus = env->GetMethodID(
         serviceClass, "requestAudioFocus", "(Landroid/bluetooth/BluetoothDevice;Z)V");
     if (requestFocus == nullptr) {
@@ -241,6 +287,14 @@ static void *focus_grant_thread(void *arg) {
         }
         if (result == FocusAttemptResult::kGranted) {
             everGranted = true;
+        } else if (result == FocusAttemptResult::kNoDeviceConnected) {
+            // Not a readiness problem - there may just never be a Bluetooth source connected
+            // during this process's lifetime, which is a normal, unbounded-length state, not a
+            // reason to ever give up: don't count this attempt toward the startup cap below, or
+            // the module would permanently stop trying future connections just because none
+            // happened to be connected in the first minute after boot.
+            sleep(kMaintainIntervalSeconds);
+            continue;
         } else if (!everGranted && attempt >= kMaxAttemptsBeforeFirstGrant) {
             LOGE("gave up after %d attempts to ever grant Bluetooth A2DP sink audio focus", kMaxAttemptsBeforeFirstGrant);
             break;
