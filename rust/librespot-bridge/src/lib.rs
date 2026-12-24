@@ -317,3 +317,19 @@ fn local_ip() -> Result<IpAddr, BoxError> {
     socket.connect(SocketAddr::from(([8, 8, 8, 8], 80)))?;
     Ok(socket.local_addr()?.ip())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Which exact address comes back is route-dependent (whatever interface the OS's routing
+    // table picks), so this can't assert a specific IP - but connect()'ing a UDP socket never
+    // actually sends a packet (no handshake), so the *result itself* doesn't depend on real
+    // network reachability, only on a routing table existing at all, which every sandbox/CI
+    // container has (even an isolated one still routes loopback/its own interface).
+    #[test]
+    fn local_ip_resolves_to_a_real_address_not_unspecified() {
+        let ip = local_ip().expect("local_ip should resolve via the OS routing table");
+        assert!(!ip.is_unspecified(), "got the unspecified address 0.0.0.0, not a real local IP: {ip}");
+    }
+}
