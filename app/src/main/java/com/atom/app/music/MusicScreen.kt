@@ -31,15 +31,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.atom.app.ui.AtomColors
+import com.atom.app.ui.GlassCard
 import java.util.Locale
 
-// Matches design/atom-display-prototype.html's own palette; green (not orange) is this screen's
-// own accent, same as the prototype's body[data-view=music]{--accent:var(--green)}.
-private val InkColor = Color(0xFFF7EBE0)
-private val DimColor = Color(0xFFB09C8D)
-private val LineColor = Color(0xFF3A2A22)
-private val GreenColor = Color(0xFF3DDC78)
-private val BgColor = Color(0xFF0B0706)
+// Green (not orange) is this screen's own accent, same as the prototype's
+// body[data-view=music]{--accent:var(--green)}.
+private val InkColor = AtomColors.Ink
+private val DimColor = AtomColors.Dim
+private val LineColor = AtomColors.Line
+private val GreenColor = AtomColors.Green
+private val BgColor = AtomColors.Background
 
 private fun formatMs(ms: Long): String {
     val totalSeconds = (ms / 1000).coerceAtLeast(0)
@@ -63,59 +65,63 @@ fun MusicScreen(
     onOpenDevices: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.Start) {
-        Text(nowPlaying.title, color = InkColor, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
-        Text(nowPlaying.artist, color = InkColor, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp))
-        Text(nowPlaying.album, color = DimColor, fontSize = 18.sp, modifier = Modifier.padding(top = 2.dp))
+    Box(modifier.padding(horizontal = 32.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.Start) {
+                Text(nowPlaying.title, color = InkColor, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+                Text(nowPlaying.artist, color = InkColor, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp))
+                Text(nowPlaying.album, color = DimColor, fontSize = 18.sp, modifier = Modifier.padding(top = 2.dp))
 
-        val actualFraction = if (nowPlaying.durationMs > 0) (nowPlaying.progressMs.toFloat() / nowPlaying.durationMs).coerceIn(0f, 1f) else 0f
-        // Tracks the thumb's position locally while it's being dragged, so the slider follows the
-        // finger immediately without sending a seek request for every intermediate frame - only
-        // onValueChangeFinished below actually calls onSeek, once, when the drag ends.
-        var draggingFraction by remember { mutableStateOf<Float?>(null) }
-        val displayedFraction = draggingFraction ?: actualFraction
-        Slider(
-            value = displayedFraction,
-            onValueChange = { newFraction -> draggingFraction = newFraction },
-            onValueChangeFinished = {
-                draggingFraction?.let { onSeek((it * nowPlaying.durationMs).toLong()) }
-                draggingFraction = null
-            },
-            modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
-            colors = SliderDefaults.colors(thumbColor = InkColor, activeTrackColor = GreenColor, inactiveTrackColor = LineColor),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatMs(nowPlaying.progressMs), color = DimColor, fontSize = 14.sp)
-            Text(formatMs(nowPlaying.durationMs), color = DimColor, fontSize = 14.sp)
-        }
-
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconButton(onClick = onPrevious, modifier = Modifier.semantics { contentDescription = "Previous track" }) {
-                SkipIcon(forward = false, color = InkColor)
-            }
-            Box(
-                Modifier.size(58.dp).background(GreenColor, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                IconButton(
-                    onClick = onPlayPause,
-                    modifier = Modifier.semantics { contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play" },
-                ) {
-                    PlayPauseIcon(playing = nowPlaying.isPlaying, color = BgColor)
+                val actualFraction = if (nowPlaying.durationMs > 0) (nowPlaying.progressMs.toFloat() / nowPlaying.durationMs).coerceIn(0f, 1f) else 0f
+                // Tracks the thumb's position locally while it's being dragged, so the slider follows the
+                // finger immediately without sending a seek request for every intermediate frame - only
+                // onValueChangeFinished below actually calls onSeek, once, when the drag ends.
+                var draggingFraction by remember { mutableStateOf<Float?>(null) }
+                val displayedFraction = draggingFraction ?: actualFraction
+                Slider(
+                    value = displayedFraction,
+                    onValueChange = { newFraction -> draggingFraction = newFraction },
+                    onValueChangeFinished = {
+                        draggingFraction?.let { onSeek((it * nowPlaying.durationMs).toLong()) }
+                        draggingFraction = null
+                    },
+                    modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
+                    colors = SliderDefaults.colors(thumbColor = InkColor, activeTrackColor = GreenColor, inactiveTrackColor = LineColor),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatMs(nowPlaying.progressMs), color = DimColor, fontSize = 14.sp)
+                    Text(formatMs(nowPlaying.durationMs), color = DimColor, fontSize = 14.sp)
                 }
-            }
-            IconButton(onClick = onNext, modifier = Modifier.semantics { contentDescription = "Next track" }) {
-                SkipIcon(forward = true, color = InkColor)
-            }
-            Row(
-                Modifier.padding(start = 6.dp)
-                    .clickable(onClick = onOpenDevices)
-                    .semantics { contentDescription = "Change output device" },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                DeviceIcon(color = DimColor)
-                Text(activeDeviceName ?: "Choose a device", color = DimColor, fontSize = 14.sp)
+
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconButton(onClick = onPrevious, modifier = Modifier.semantics { contentDescription = "Previous track" }) {
+                        SkipIcon(forward = false, color = InkColor)
+                    }
+                    Box(
+                        Modifier.size(58.dp).background(GreenColor, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IconButton(
+                            onClick = onPlayPause,
+                            modifier = Modifier.semantics { contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play" },
+                        ) {
+                            PlayPauseIcon(playing = nowPlaying.isPlaying, color = BgColor)
+                        }
+                    }
+                    IconButton(onClick = onNext, modifier = Modifier.semantics { contentDescription = "Next track" }) {
+                        SkipIcon(forward = true, color = InkColor)
+                    }
+                    Row(
+                        Modifier.padding(start = 6.dp)
+                            .clickable(onClick = onOpenDevices)
+                            .semantics { contentDescription = "Change output device" },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        DeviceIcon(color = DimColor)
+                        Text(activeDeviceName ?: "Choose a device", color = DimColor, fontSize = 14.sp)
+                    }
+                }
             }
         }
     }

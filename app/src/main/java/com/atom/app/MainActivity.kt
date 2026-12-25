@@ -26,6 +26,7 @@ import com.atom.app.music.SpotifySettings
 import com.atom.app.music.SpotifyTokenStore
 import com.atom.app.orb.MusicActivityPoller
 import com.atom.app.orb.OrbInputs
+import com.atom.app.ui.AtomTheme
 
 class MainActivity : ComponentActivity() {
     // Built in onCreate(), not as a field initializer: the Activity's Context isn't attached yet
@@ -58,19 +59,21 @@ class MainActivity : ComponentActivity() {
             // restart MusicDisplayRoot's polling loop every time, since that LaunchedEffect is
             // keyed on this instance.
             val musicController = remember { SpotifySettings(this).clientId?.let { SpotifyMusicController(SpotifyTokenStore(this), it) } }
-            MusicDisplayRoot(
-                calendarReader = AndroidCalendarReader(this),
-                musicController = musicController,
-                orbInputs = {
-                    OrbInputs(
-                        talk = AtomTalkState.talk.value,
-                        musicPlaying = musicActivityPoller.isActive,
-                        muted = AtomTalkState.muted.value,
-                        micLevel = AtomMicLevel.level.value,
-                    )
-                },
-                talkState = AtomTalkState.talk,
-            )
+            AtomTheme {
+                MusicDisplayRoot(
+                    calendarReader = AndroidCalendarReader(this),
+                    musicController = musicController,
+                    orbInputs = {
+                        OrbInputs(
+                            talk = AtomTalkState.talk.value,
+                            musicPlaying = musicActivityPoller.isActive,
+                            muted = AtomTalkState.muted.value,
+                            micLevel = AtomMicLevel.level.value,
+                        )
+                    },
+                    talkState = AtomTalkState.talk,
+                )
+            }
         }
         requestPermissionsAndStart()
         // SpotifyConnectService (story 22) is NOT started here - Spotify blocks any newly-
