@@ -24,7 +24,9 @@ private val EXTRA_SPACES = Regex(" {2,}")
 private const val DEFAULT_SYSTEM_PROMPT =
     "You are Atom, a voice assistant. Your replies are spoken aloud, not displayed, so keep them " +
         "short - one or two sentences - and never use markdown formatting (no asterisks, headers, " +
-        "bullet points or code blocks)."
+        "bullet points or code blocks). If a tool call needs information the user didn't give you " +
+        "(like how long a timer should run), ask a short clarifying question instead of guessing a " +
+        "value."
 
 /**
  * Drives the tool-calling loop against a [ChatModel] (the real one is [OpenAiChatModel], talking
