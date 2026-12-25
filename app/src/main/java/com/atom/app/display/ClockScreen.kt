@@ -25,11 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atom.app.audio.TalkState
@@ -38,6 +36,9 @@ import com.atom.app.calendar.CalendarReader
 import com.atom.app.calendar.upcomingEvents
 import com.atom.app.orb.OrbCanvas
 import com.atom.app.orb.OrbInputs
+import com.atom.app.ui.AtomColors
+import com.atom.app.ui.AtomDisplayFontFamily
+import com.atom.app.ui.GlassCard
 import java.time.Clock
 import java.time.Duration
 import kotlinx.coroutines.delay
@@ -51,12 +52,11 @@ internal const val FADE_MS = 600
 private const val TRANSFORM_MS = 800
 internal val FadeEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
-// Matches design/atom-display-prototype.html's own palette.
-private val BgColor = Color(0xFF0B0706)
-private val InkColor = Color(0xFFF7EBE0)
-private val DimColor = Color(0xFFB09C8D)
-private val LineColor = Color(0xFF3A2A22)
-private val OrangeColor = Color(0xFFFF9838)
+private val BgColor = AtomColors.Background
+private val InkColor = AtomColors.Ink
+private val DimColor = AtomColors.Dim
+private val LineColor = AtomColors.Line
+private val OrangeColor = AtomColors.Orange
 
 private val EVENT_LOOKAHEAD: Duration = Duration.ofDays(14)
 private const val CALENDAR_REFRESH_INTERVAL_MS = 60_000L
@@ -149,17 +149,17 @@ private fun ClockSceneContent(
             if (isLandscape) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.weight(1.15f)) { TimeAndDate(state) }
-                    Box(Modifier.weight(1f)) { EventsList(state.events) }
+                    GlassCard(Modifier.weight(1.15f)) { Box(Modifier.padding(28.dp)) { TimeAndDate(state) } }
+                    GlassCard(Modifier.weight(1f)) { Box(Modifier.padding(24.dp)) { EventsList(state.events) } }
                 }
             } else {
                 Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    TimeAndDate(state)
-                    Spacer(Modifier.height(32.dp))
-                    EventsList(state.events)
+                    GlassCard { Box(Modifier.padding(28.dp)) { TimeAndDate(state) } }
+                    Spacer(Modifier.height(20.dp))
+                    GlassCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(24.dp)) { EventsList(state.events) } }
                 }
             }
         }
@@ -195,9 +195,8 @@ private fun TimeAndDate(state: ClockState) {
             state.time,
             color = InkColor,
             fontSize = 96.sp,
-            fontWeight = FontWeight.Light,
-            // Matches the prototype's #time{letter-spacing:-.045em}.
-            style = TabularNums.copy(letterSpacing = 96.sp * -0.045f),
+            fontFamily = AtomDisplayFontFamily,
+            style = TabularNums,
         )
         Text(state.date, color = DimColor, fontSize = 22.sp)
     }
