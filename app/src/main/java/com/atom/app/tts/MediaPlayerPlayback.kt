@@ -5,6 +5,7 @@ import android.util.Log
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 private const val TAG = "AtomTTS"
@@ -27,9 +28,17 @@ suspend fun playMp3(bytes: ByteArray, cacheDir: File): Boolean = suspendCancella
         if (released.compareAndSet(false, true)) player?.release()
     }
 
-    fun finish(result: Boolean) {
+    // Single shared cleanup path for every way playback can end early, so file.delete() can't
+    // drift out of sync with releasePlayer() the way it previously did: the two mid-function
+    // cancellation re-checks below used to call releasePlayer() but not file.delete(), leaking an
+    // orphaned .mp3 in cacheDir if cancellation landed in exactly one of those windows.
+    fun cleanup() {
         releasePlayer()
         file.delete()
+    }
+
+    fun finish(result: Boolean) {
+        cleanup()
         if (cont.isActive) cont.resume(result)
     }
 
@@ -39,17 +48,17 @@ suspend fun playMp3(bytes: ByteArray, cacheDir: File): Boolean = suspendCancella
         try {
             player?.stop()
         } catch (e: Exception) {
-            // Already stopped/not yet prepared - releasePlayer() below still runs regardless.
+            // Already stopped/not yet prepared - cleanup() below still runs regardless.
         }
-        releasePlayer()
-        file.delete()
+        cleanup()
     }
 
     // If the coroutine is already cancelled by the time invokeOnCancellation was registered
     // above, its handler already ran synchronously - but `player` was still null then, so it
-    // released nothing. Without this check, execution falls straight through into creating (and
-    // playing!) a MediaPlayer anyway, after cancellation was already requested.
-    if (!cont.isActive) return@suspendCancellableCoroutine
+    // released nothing (and did delete the not-yet-written file; harmless). Without this check,
+    // execution falls straight through into creating (and playing!) a MediaPlayer anyway, after
+    // cancellation was already requested.
+    if (cleanupIfCancelled(cont, ::cleanup)) return@suspendCancellableCoroutine
 
     try {
         file.writeBytes(bytes)
@@ -58,21 +67,28 @@ suspend fun playMp3(bytes: ByteArray, cacheDir: File): Boolean = suspendCancella
         // Cancellation can land on another thread at any point in this synchronous block - these
         // re-checks (after `player` is assigned, and again after the potentially slow prepare())
         // catch it landing in the two biggest remaining windows instead of only at entry.
-        if (!cont.isActive) {
-            releasePlayer()
-            return@suspendCancellableCoroutine
-        }
+        if (cleanupIfCancelled(cont, ::cleanup)) return@suspendCancellableCoroutine
         mp.setDataSource(file.absolutePath)
         mp.setOnCompletionListener { finish(true) }
         mp.setOnErrorListener { _, _, _ -> finish(false); true }
         mp.prepare()
-        if (!cont.isActive) {
-            releasePlayer()
-            return@suspendCancellableCoroutine
-        }
+        if (cleanupIfCancelled(cont, ::cleanup)) return@suspendCancellableCoroutine
         Log.i(TAG, "Playback started")
         mp.start()
     } catch (e: Exception) {
         finish(false)
     }
+}
+
+/**
+ * Shared by every cancellation re-check in [playMp3]: if [cont] was already cancelled by the time
+ * this runs, calls [cleanup] and reports that the caller should bail out. Plain/Android-free (no
+ * `MediaPlayer`/`File` reference of its own), so the exact branching those re-checks rely on -
+ * clean up once, only when actually cancelled - is unit-tested directly; see
+ * MediaPlayerPlaybackTest.
+ */
+internal fun cleanupIfCancelled(cont: CancellableContinuation<*>, cleanup: () -> Unit): Boolean {
+    if (cont.isActive) return false
+    cleanup()
+    return true
 }
