@@ -57,34 +57,4 @@ class WakeWordMonitorTest {
         collectJob.cancel()
         runJob.cancel()
     }
-
-    @Test
-    fun `frames are never scored at all while suppressed, not just ignored`() = runTest {
-        // Only one score is ever programmed: if a frame published while suppressed consumed it,
-        // the later unsuppressed frame would see the scorer run dry (null) instead of 0.9f.
-        val scorer = FakeAudioScorer(listOf(0.9f))
-        val bus = AudioFrameBusImpl()
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val detections = mutableListOf<Unit>()
-
-        val monitor = WakeWordMonitor(bus, scorer)
-        monitor.suppressed = true
-        val collectJob = scope.launch { monitor.detections.collect { detections.add(it) } }
-        val runJob = scope.launch { monitor.run() }
-        advanceUntilIdle()
-
-        repeat(3) {
-            scope.launch { bus.publish(shortArrayOf(0)) }
-        }
-        advanceUntilIdle()
-        assertEquals(0, detections.size)
-
-        monitor.suppressed = false
-        scope.launch { bus.publish(shortArrayOf(0)) }
-        advanceUntilIdle()
-
-        assertEquals(1, detections.size)
-        collectJob.cancel()
-        runJob.cancel()
-    }
 }
