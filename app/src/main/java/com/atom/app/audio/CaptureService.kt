@@ -167,6 +167,25 @@ class CaptureService : Service() {
         val audioCue: AudioCue = ChimeAudioCue()
         val musicDucker = MusicDucker(musicController)
         val localPlaybackDucker = LocalPlaybackDucker(this)
+        // Lets a question-shaped reply ("For how long?") keep listening for the answer without a
+        // fresh wake-word detection (story #35). respond() is the same agent.respond(...) call
+        // the initial turn uses, so it reuses OpenAiLlmAgent's own short-window follow-up context
+        // rather than this duplicating any conversation-history handling.
+        val followUpListener = FollowUpListener(
+            listen = listen@{
+                AtomTalkState.setTalk(TalkState.LISTENING)
+                val heard = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
+                if (!heard.hasSpoken) return@listen null
+                AtomTalkState.setTalk(TalkState.THINKING)
+                (speechToText.transcribe(heard.samples, SAMPLE_RATE_HZ) as? TranscriptionResult.Success)?.text
+            },
+            respond = agent::respond,
+            speak = { text ->
+                AtomTalkState.setTalk(TalkState.SPEAKING)
+                tts.speakSentences(text)
+                audioCue.done()
+            },
+        )
         try {
             val monitor = WakeWordMonitor(AtomAudioBus, detector)
             coroutineScope {
@@ -208,6 +227,7 @@ class CaptureService : Service() {
                                             AtomTalkState.setTalk(TalkState.SPEAKING)
                                             tts.speakSentences(reply.text)
                                             audioCue.done()
+                                            followUpListener.listenWhileQuestioning(reply.text)
                                         }
                                     }
                                 }
