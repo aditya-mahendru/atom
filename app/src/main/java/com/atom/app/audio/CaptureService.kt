@@ -163,20 +163,30 @@ class CaptureService : Service() {
         // Lets a question-shaped reply ("For how long?") keep listening for the answer without a
         // fresh wake-word detection (story #35). respond() is the same agent.respond(...) call
         // the initial turn uses, so it reuses OpenAiLlmAgent's own short-window follow-up context
-        // rather than this duplicating any conversation-history handling.
+        // rather than this duplicating any conversation-history handling. audioCue.done() is
+        // deliberately not played here: it means "turn over", and playing it right after a
+        // question would tell the user the opposite of what's actually happening (that Atom is
+        // about to keep listening). The caller plays it once, after listenWhileQuestioning
+        // returns - whether that's after 0 follow-ups or several.
         val followUpListener = FollowUpListener(
             listen = listen@{
+                audioCue.heard()
                 AtomTalkState.setTalk(TalkState.LISTENING)
                 val heard = commandRecorder.recordUntilSilence(AtomAudioBus.frames)
                 if (!heard.hasSpoken) return@listen null
                 AtomTalkState.setTalk(TalkState.THINKING)
-                (speechToText.transcribe(heard.samples, SAMPLE_RATE_HZ) as? TranscriptionResult.Success)?.text
+                val result = speechToText.transcribe(heard.samples, SAMPLE_RATE_HZ)
+                Log.i("CaptureService", "Follow-up transcription result: ${result.logSafeSummary()}")
+                (result as? TranscriptionResult.Success)?.text
             },
-            respond = agent::respond,
+            respond = { text ->
+                val result = agent.respond(text)
+                Log.i("CaptureService", "Follow-up agent reply: ${result.agentLogSafeSummary()}")
+                result
+            },
             speak = { text ->
                 AtomTalkState.setTalk(TalkState.SPEAKING)
                 tts.speakSentences(text)
-                audioCue.done()
             },
         )
         try {
@@ -224,8 +234,8 @@ class CaptureService : Service() {
                                         if (reply is AgentResult.Success) {
                                             AtomTalkState.setTalk(TalkState.SPEAKING)
                                             tts.speakSentences(reply.text)
-                                            audioCue.done()
                                             followUpListener.listenWhileQuestioning(reply.text)
+                                            audioCue.done()
                                         }
                                     }
                                 }

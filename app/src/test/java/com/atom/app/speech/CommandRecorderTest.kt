@@ -73,6 +73,44 @@ class CommandRecorderTest {
     }
 
     @Test
+    fun `a brief blip shorter than the onset window isn't mistaken for the user starting to speak`() = runTest {
+        val recorder = CommandRecorder(
+            silenceRmsThreshold = 300.0,
+            silenceDurationMs = 300,
+            leadingSilenceTimeoutMs = 1_000,
+            maxDurationMs = 10_000,
+            minSpeechOnsetMs = 250,
+        )
+        // A single 100ms loud frame (e.g. a chime echo AEC hasn't fully cancelled) is shorter than
+        // the 250ms onset window, so it must not flip hasSpoken - recording should keep waiting
+        // through it under leadingSilenceTimeoutMs, not end as if the user had spoken and gone
+        // silent again.
+        val fed = listOf(quietFrame(), loudFrame()) + List(10) { quietFrame() }
+
+        val recorded = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
+
+        assertFalse(recorded.hasSpoken)
+    }
+
+    @Test
+    fun `sustained loudness past the onset window does confirm the user started speaking`() = runTest {
+        val recorder = CommandRecorder(
+            silenceRmsThreshold = 300.0,
+            silenceDurationMs = 300,
+            leadingSilenceTimeoutMs = 1_000,
+            maxDurationMs = 10_000,
+            minSpeechOnsetMs = 250,
+        )
+        // Three consecutive loud frames (300ms) clear the 250ms onset window, unlike the single
+        // blip above - genuine speech should still be recognized promptly.
+        val fed = listOf(loudFrame(), loudFrame(), loudFrame()) + List(3) { quietFrame() }
+
+        val recorded = recorder.recordUntilSilence(flow { fed.forEach { emit(it) } })
+
+        assertTrue(recorded.hasSpoken)
+    }
+
+    @Test
     fun `leading silence past its own timeout still gives up, even if speech never starts`() = runTest {
         val recorder = CommandRecorder(
             silenceRmsThreshold = 300.0,

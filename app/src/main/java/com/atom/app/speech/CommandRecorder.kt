@@ -25,11 +25,19 @@ class CommandRecorder(
     // which callers that loop unbounded (listening for "stop" without a wake word between
     // ringing announcements) need to tell apart from a genuine, brief utterance.
     val maxDurationMs: Long = 15_000,
+    // A single loud frame flipping hasSpoken immediately was too easy to trigger on a brief
+    // transient that isn't the user talking - in particular, an "heard"/"done" chime's own echo
+    // that AEC hasn't fully cancelled yet. Real speech sustains above the RMS threshold for far
+    // longer than one frame, so requiring this much *continuous* loudness before confirming
+    // hasSpoken filters the blip out without dropping any audio (every frame is still collected
+    // either way - this only delays when the shorter trailing-silence timeout kicks in).
+    private val minSpeechOnsetMs: Long = 150,
 ) {
     suspend fun recordUntilSilence(frames: Flow<ShortArray>): RecordedCommand {
         val samples = mutableListOf<Short>()
         var silentMs = 0L
         var totalMs = 0L
+        var consecutiveLoudMs = 0L
         var hasSpoken = false
 
         frames.takeWhile { frame ->
@@ -37,7 +45,8 @@ class CommandRecorder(
             val frameMs = frame.size * 1_000L / SAMPLE_RATE_HZ
             totalMs += frameMs
             val loud = rms(frame) >= silenceRmsThreshold
-            if (loud) hasSpoken = true
+            consecutiveLoudMs = if (loud) consecutiveLoudMs + frameMs else 0L
+            if (consecutiveLoudMs >= minSpeechOnsetMs) hasSpoken = true
             silentMs = if (loud) 0L else silentMs + frameMs
             val silenceTimeout = if (hasSpoken) silenceDurationMs else leadingSilenceTimeoutMs
             silentMs < silenceTimeout && totalMs < maxDurationMs

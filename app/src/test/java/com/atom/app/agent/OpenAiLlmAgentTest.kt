@@ -42,6 +42,16 @@ class OpenAiLlmAgentTest {
     }
 
     @Test
+    fun `the system prompt tells the model to ask rather than guess missing info`() = runTest {
+        val (agent, model) = agent(listOf(ChatModelResult.Reply("for how long?")))
+
+        agent.respond("set a timer")
+
+        val systemMessage = model.calls.single().first { it.role == "system" }
+        assertTrue(systemMessage.content!!.contains("ask a short clarifying question"))
+    }
+
+    @Test
     fun `a tool call is executed and its result fed back before the final reply`() = runTest {
         val (agent, model) = agent(
             listOf(
