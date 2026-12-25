@@ -99,14 +99,17 @@ adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/shairport-sync --vers
   (so `-o dummy` is still available as a fallback at runtime).
 - `test_shim.c` - the standalone pthread-cancellation verification program
   described above; not part of the shairport-sync build itself.
-- `test_aaudio.c` - a standalone program that opens an AAudio stream with the same
-  parameters as `audio_aaudio.c` and writes a real, audible ~2 second 440Hz tone at
-  moderate volume. Run for real on the Pixel 7: opened at
-  44100Hz/stereo/PCM16 as requested, wrote all 88200 frames with **zero
-  underruns** (`AAudioStream_getXRunCount` == 0), and `getTimestamp`/
-  `getFramesWritten` reported a sane ~72ms buffered delay - confirming the exact
-  AAudio call sequence `audio_aaudio.c` uses actually works, and produces audible
-  output, on this hardware. Not part of the shairport-sync build itself.
+- `test_aaudio_backend.c` - links directly against `audio_aaudio.c` and drives its real
+  `init`/`configure`/`play`/`delay`/`stop`, with small stand-ins for the shairport-sync
+  pieces it calls into (`config`, `warn`/`debug`/`parse_audio_options`,
+  `search_for_suitable_configuration`) - see its own top comment for the exact build
+  command. Catches bugs in the backend itself, not just in AAudio's builder/write calls (its
+  predecessor, `test_aaudio.c`, reimplemented those separately and so couldn't). Run for real
+  on the Pixel 7: init/configure/play all succeeded, `delay()` returned a sane buffered-frame
+  count via the backend's own `getFramesWritten`/`getFramesRead` arithmetic, `stop()` cleaned
+  up without error - the same AAudio call sequence and real audible ~2s 440Hz tone the original
+  version demonstrated, now through the actual plugin code path. Not part of the
+  shairport-sync build itself.
 
 ## Build choices worth knowing about
 
