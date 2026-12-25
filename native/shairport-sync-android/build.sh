@@ -23,8 +23,14 @@ ANDROID_API=26 # matches this project's minSdk
 CONTAINER_NAME=shairport-sync-android-build
 
 MBEDTLS_VERSION=4.3.0
+MBEDTLS_SHA256=1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18
 LIBCONFIG_VERSION=1.8.3
+LIBCONFIG_SHA256=683f723d647befcdb36e1a4a61a83ae8c89dc7959ca872a7407b6c8152104162
 SHAIRPORT_SYNC_VERSION=5.9
+SHAIRPORT_SYNC_SHA256=4f64fa88742f980be8fb376938f8a5d5eab535bfb042da3184074d5ec7d0909e
+# popt comes from `apt-get source` instead of a pinned tarball URL (see build_popt) - its
+# integrity already rests on apt's own signature verification of the Debian archive, not a
+# hash pinned here, and the exact source package version isn't known ahead of time.
 
 : "${ANDROID_NDK_HOME:=/opt/homebrew/share/android-commandlinetools/ndk/29.0.14206865}"
 if [ ! -d "$ANDROID_NDK_HOME" ]; then
@@ -47,6 +53,14 @@ export STRIP="$TOOLCHAIN/bin/llvm-strip"
 mkdir -p "$BUILD_DIR" "$SYSROOT/include" "$SYSROOT/lib/pkgconfig"
 
 log() { echo "=== $* ==="; }
+
+# GitHub's archive/refs/tags/... tarballs aren't guaranteed byte-for-byte stable over time, and a
+# plain curl has no integrity check at all - this catches a corrupted download or a tarball that
+# changed out from under a pinned version, before it's extracted and built.
+verify_checksum() {
+  local file="$1" expected="$2"
+  echo "$expected  $file" | shasum -a 256 -c - >/dev/null
+}
 
 start_container() {
   if ! docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
@@ -95,6 +109,7 @@ build_mbedtls() {
   log "Fetching mbedtls $MBEDTLS_VERSION"
   curl -fsSL -o "$BUILD_DIR/mbedtls.tar.bz2" \
     "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${MBEDTLS_VERSION}/mbedtls-${MBEDTLS_VERSION}.tar.bz2"
+  verify_checksum "$BUILD_DIR/mbedtls.tar.bz2" "$MBEDTLS_SHA256"
   tar -xjf "$BUILD_DIR/mbedtls.tar.bz2" -C "$BUILD_DIR"
 
   log "Cross-compiling mbedtls"
@@ -116,6 +131,7 @@ build_libconfig() {
   log "Fetching libconfig $LIBCONFIG_VERSION"
   curl -fsSL -o "$BUILD_DIR/libconfig.tar.gz" \
     "https://github.com/hyperrealm/libconfig/archive/refs/tags/v${LIBCONFIG_VERSION}.tar.gz"
+  verify_checksum "$BUILD_DIR/libconfig.tar.gz" "$LIBCONFIG_SHA256"
   rm -rf "$BUILD_DIR/libconfig-${LIBCONFIG_VERSION}"
   tar -xzf "$BUILD_DIR/libconfig.tar.gz" -C "$BUILD_DIR"
 
@@ -138,6 +154,7 @@ build_shairport_sync() {
   log "Fetching shairport-sync $SHAIRPORT_SYNC_VERSION"
   curl -fsSL -o "$BUILD_DIR/shairport-sync.tar.gz" \
     "https://github.com/mikebrady/shairport-sync/archive/refs/tags/${SHAIRPORT_SYNC_VERSION}.tar.gz"
+  verify_checksum "$BUILD_DIR/shairport-sync.tar.gz" "$SHAIRPORT_SYNC_SHA256"
   rm -rf "$BUILD_DIR/shairport-sync-${SHAIRPORT_SYNC_VERSION}"
   tar -xzf "$BUILD_DIR/shairport-sync.tar.gz" -C "$BUILD_DIR"
 
@@ -145,7 +162,7 @@ build_shairport_sync() {
   patch -p1 -d "$src" < "$SCRIPT_DIR/patches/0001-android-cross-compile-support.patch"
   patch -p1 -d "$src" < "$SCRIPT_DIR/patches/0002-add-aaudio-backend.patch"
   cp "$SCRIPT_DIR/android_pthread_compat.c" "$SCRIPT_DIR/android_pthread_compat.h" \
-    "$SCRIPT_DIR/audio_aaudio.c" "$src/"
+    "$SCRIPT_DIR/audio_aaudio.c" "$SCRIPT_DIR/test_aaudio_backend.c" "$src/"
 
   autoreconf_via_docker "shairport-sync-${SHAIRPORT_SYNC_VERSION}"
 
