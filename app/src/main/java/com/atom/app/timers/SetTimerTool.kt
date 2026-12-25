@@ -38,7 +38,13 @@ class SetTimerTool(
         }
         if (args.durationSeconds <= 0) return ToolOutcome.Failure("duration_seconds must be positive")
 
-        val created = manager.create(args.name, ReminderKind.TIMER, clock.millis() + args.durationSeconds * 1000)
+        val triggerAtMillis = try {
+            Math.addExact(clock.millis(), Math.multiplyExact(args.durationSeconds, 1000L))
+        } catch (e: ArithmeticException) {
+            return ToolOutcome.Failure("duration_seconds is too large")
+        }
+
+        val created = manager.create(args.name, ReminderKind.TIMER, triggerAtMillis)
         return if (created != null) {
             ToolOutcome.Success("Timer \"${args.name}\" set for ${args.durationSeconds} seconds from now.")
         } else {
