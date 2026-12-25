@@ -1,6 +1,7 @@
 package com.atom.app.secrets
 
 import android.content.Context
+import android.util.Base64
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -68,6 +69,26 @@ class ApiKeyStoreTest {
     @Test
     fun gettingAValueWhenNothingWasEverStoredReturnsNull() {
         context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit { clear() }
+
+        assertNull(ApiKeyStore(context).openAiApiKey)
+    }
+
+    @Test
+    fun corruptedCiphertextReturnsNullInsteadOfCrashing() {
+        val store = ApiKeyStore(context)
+        store.openAiApiKey = "sk-will-be-corrupted"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val (ivPart, ciphertextPart) = prefs.getString("whisper_api_key", null)!!.split(":", limit = 2)
+        val corruptedCiphertext = Base64.decode(ciphertextPart, Base64.NO_WRAP).also { it[0] = it[0].inc() }
+
+        prefs.edit { putString("whisper_api_key", ivPart + ":" + Base64.encodeToString(corruptedCiphertext, Base64.NO_WRAP)) }
+
+        assertNull(store.openAiApiKey)
+    }
+
+    @Test
+    fun malformedStoredValueMissingTheSeparatorReturnsNullInsteadOfCrashing() {
+        context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit { putString("whisper_api_key", "not-a-valid-stored-value") }
 
         assertNull(ApiKeyStore(context).openAiApiKey)
     }
