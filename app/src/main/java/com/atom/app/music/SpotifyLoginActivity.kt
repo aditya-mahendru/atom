@@ -55,7 +55,7 @@ class SpotifyLoginActivity : ComponentActivity() {
                     SpotifyTokenStore(this@SpotifyLoginActivity).tokens = result.tokens
                     toastAndFinish("Signed in to Spotify")
                 }
-                is TokenResult.Failure -> toastAndFinish("Spotify sign-in failed: ${result.message}")
+                is TokenResult.Failure -> toastAndFinish(SPOTIFY_SIGN_IN_FAILURE_MESSAGE)
             }
         }
     }
@@ -65,3 +65,13 @@ class SpotifyLoginActivity : ComponentActivity() {
         finish()
     }
 }
+
+/**
+ * The user-facing message for a failed Spotify sign-in - deliberately generic, never
+ * [TokenResult.Failure.message] itself: that can be Spotify's raw token-endpoint response body
+ * (see [SpotifyTokenExchange]), and CLAUDE.md's convention is to never surface a raw cloud-API
+ * response body to the user. A plain constant (not a function over the [TokenResult.Failure])
+ * since the message never depends on it - review (MR !40) flagged an earlier version that took
+ * an unused [TokenResult.Failure] parameter just to return this same constant either way.
+ */
+internal const val SPOTIFY_SIGN_IN_FAILURE_MESSAGE = "Spotify sign-in failed. Try again."

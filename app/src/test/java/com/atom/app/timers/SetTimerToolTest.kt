@@ -48,6 +48,17 @@ class SetTimerToolTest {
     }
 
     @Test
+    fun `a duration that would overflow when converted to millis is rejected without creating anything`() = runTest {
+        val manager = manager()
+        val tool = SetTimerTool(manager)
+
+        val outcome = tool.call("""{"name": "pasta", "duration_seconds": ${Long.MAX_VALUE}}""")
+
+        assertTrue(outcome is ToolOutcome.Failure)
+        assertTrue(manager.list().isEmpty())
+    }
+
+    @Test
     fun `a denied exact-alarm permission is reported as a failure, not a silent success`() = runTest {
         val manager = ReminderManager(ReminderStore(FakeSharedPreferences()), FakeAlarmScheduler(schedulingAllowed = false))
         val tool = SetTimerTool(manager)
